@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +12,10 @@ import (
 	"app/support/fit"
 )
 
+var ErrActivityNotFound = errors.New("activity not found")
+
 type ActivitySession struct {
+	ID   string
 	File string
 	fit.Session
 }
@@ -38,21 +42,17 @@ func ListActivities(ctx context.Context, dir string) ([]ActivitySession, []Activ
 	var sessions []ActivitySession
 	var failures []ActivityFailure
 	for _, name := range names {
-		f, err := os.Open(filepath.Join(dir, name))
+		a, err := decodeActivity(filepath.Join(dir, name))
 		if err != nil {
 			failures = append(failures, ActivityFailure{File: name, Err: err})
 			continue
 		}
-		files, err := fit.Decode(f)
-		f.Close()
-		if err != nil {
-			failures = append(failures, ActivityFailure{File: name, Err: err})
-			continue
-		}
-		for _, file := range files {
-			for _, s := range fit.NewActivity(file).Sessions {
-				sessions = append(sessions, ActivitySession{File: name, Session: s})
-			}
+		for _, s := range a.Sessions {
+			sessions = append(sessions, ActivitySession{
+				ID:      strings.TrimSuffix(name, filepath.Ext(name)),
+				File:    name,
+				Session: s,
+			})
 		}
 	}
 
@@ -61,4 +61,47 @@ func ListActivities(ctx context.Context, dir string) ([]ActivitySession, []Activ
 	})
 
 	return sessions, failures, nil
+}
+
+func FindActivity(ctx context.Context, dir, id string) (fit.Activity, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fit.Activity{}, fmt.Errorf("%s: %w", dir, err)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		ext := filepath.Ext(name)
+		if !e.Type().IsRegular() || !strings.EqualFold(ext, ".fit") {
+			continue
+		}
+		if strings.TrimSuffix(name, ext) == id {
+			return decodeActivity(filepath.Join(dir, name))
+		}
+	}
+	return fit.Activity{}, ErrActivityNotFound
+}
+
+func decodeActivity(path string) (fit.Activity, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return fit.Activity{}, err
+	}
+	defer f.Close()
+
+	files, err := fit.Decode(f)
+	if err != nil {
+		return fit.Activity{}, err
+	}
+
+	var a fit.Activity
+	for i, file := range files {
+		part := fit.NewActivity(file)
+		if i == 0 {
+			a.FileID = part.FileID
+		}
+		a.Sessions = append(a.Sessions, part.Sessions...)
+		a.Laps = append(a.Laps, part.Laps...)
+		a.Records = append(a.Records, part.Records...)
+	}
+	return a, nil
 }

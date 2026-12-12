@@ -1,6 +1,7 @@
-import { Head } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 
 interface Activity {
+    id: string;
     file: string;
     sport: string;
     start: string;
@@ -91,7 +92,9 @@ export default function Index({ activities, skipped }: Props) {
                                             className="border-b border-[#e3e3e0] last:border-0 odd:bg-[#FDFDFC] even:bg-white hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:odd:bg-[#161615] dark:even:bg-[#1a1a19] dark:hover:bg-[#232322]"
                                         >
                                             <td className="px-4 py-2.5 font-mono text-xs whitespace-nowrap">
-                                                {a.file}
+                                                <Link href={`/activities/${a.id}`} className="hover:underline">
+                                                    {a.file}
+                                                </Link>
                                             </td>
                                             <td className="px-4 py-2.5 whitespace-nowrap">
                                                 <span
