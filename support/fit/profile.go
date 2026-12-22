@@ -22,6 +22,7 @@ var messageNames = map[uint16]string{
 	101: "length",
 	206: "field_description",
 	207: "developer_data_id",
+	216: "time_in_zone",
 }
 
 func (m Message) Name() string {

@@ -98,6 +98,20 @@ func (m Message) sint(num uint8) (int64, bool) {
 	return v, ok
 }
 
+func (m Message) uints(num uint8) []uint64 {
+	f, ok := m.Field(num)
+	if !ok {
+		return nil
+	}
+	switch v := f.Value.(type) {
+	case []uint64:
+		return v
+	case uint64:
+		return []uint64{v}
+	}
+	return nil
+}
+
 func (m Message) str(num uint8) string {
 	if f, ok := m.Field(num); ok {
 		s, _ := f.Value.(string)

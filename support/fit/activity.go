@@ -6,11 +6,12 @@ import (
 )
 
 type Activity struct {
-	FileID   FileID
-	Sessions []Session
-	Laps     []Lap
-	Records  []Record
-	Lengths  []Length
+	FileID      FileID
+	Sessions    []Session
+	Laps        []Lap
+	Records     []Record
+	Lengths     []Length
+	TimeInZones []TimeInZone
 }
 
 type FileID struct {
@@ -58,6 +59,12 @@ type Length struct {
 	Strokes     uint16
 	AvgSpeed    float64
 	Active      bool
+}
+
+type TimeInZone struct {
+	ReferenceMesg, ReferenceIndex uint16
+	HeartRateZoneHighBoundary     []uint8
+	TimeInHeartRateZone           []time.Duration
 }
 
 type Record struct {
@@ -115,6 +122,8 @@ func NewActivity(f File) Activity {
 			})
 		case 20:
 			a.Records = append(a.Records, newRecord(m))
+		case 216:
+			a.TimeInZones = append(a.TimeInZones, newTimeInZone(m))
 		case 101:
 			a.Lengths = append(a.Lengths, Length{
 				Index:       uint16(m.uint(254)),
@@ -133,6 +142,64 @@ func NewActivity(f File) Activity {
 func scaledDuration(m Message, num uint8) time.Duration {
 	v, _ := m.scaled(num)
 	return seconds(v)
+}
+
+func newTimeInZone(m Message) TimeInZone {
+	t := TimeInZone{
+		ReferenceMesg:  uint16(m.uint(0)),
+		ReferenceIndex: uint16(m.uint(1)),
+	}
+	for _, v := range m.uints(6) {
+		t.HeartRateZoneHighBoundary = append(t.HeartRateZoneHighBoundary, uint8(v))
+	}
+	for _, v := range m.uints(2) {
+		t.TimeInHeartRateZone = append(t.TimeInHeartRateZone, time.Duration(v)*time.Millisecond)
+	}
+	return t
+}
+
+func (a Activity) SessionTimeInZone(i int) (TimeInZone, bool) {
+	for _, t := range a.TimeInZones {
+		if t.ReferenceMesg == 18 && int(t.ReferenceIndex) == i &&
+			len(t.HeartRateZoneHighBoundary) > 0 && len(t.TimeInHeartRateZone) > 0 {
+			return t, true
+		}
+	}
+	return TimeInZone{}, false
+}
+
+func (a Activity) SessionRecords(s Session) []Record {
+	var records []Record
+	end := s.StartTime.Add(s.ElapsedTime)
+	for _, r := range a.Records {
+		if !r.Timestamp.Before(s.StartTime) && r.Timestamp.Before(end) {
+			records = append(records, r)
+		}
+	}
+	return records
+}
+
+func TimeInHeartRateZones(records []Record, boundaries []uint8) []time.Duration {
+	times := make([]time.Duration, len(boundaries)+1)
+	for i := 0; i+1 < len(records); i++ {
+		cur, next := records[i], records[i+1]
+		if cur.HeartRate == 0 {
+			continue
+		}
+		dt := next.Timestamp.Sub(cur.Timestamp)
+		if dt <= 0 || dt > 10*time.Second {
+			continue
+		}
+		slot := len(boundaries)
+		for k, b := range boundaries {
+			if cur.HeartRate <= b {
+				slot = k
+				break
+			}
+		}
+		times[slot] += dt
+	}
+	return times
 }
 
 func (a Activity) SessionLaps(s Session) []Lap {

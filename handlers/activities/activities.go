@@ -2,6 +2,8 @@ package activities
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 
 	"app/actions"
 	"app/services"
+	"app/support/fit"
 	"app/support/sports"
 )
 
@@ -37,12 +40,21 @@ type lapColumn struct {
 	Label string `json:"label"`
 }
 
+type hrZone struct {
+	Zone    int     `json:"zone"`
+	Range   string  `json:"range"`
+	Time    string  `json:"time"`
+	Percent float64 `json:"percent"`
+}
+
 type session struct {
-	Sport      string         `json:"sport"`
-	Start      string         `json:"start"`
-	Metrics    []sports.Value `json:"metrics"`
-	LapColumns []lapColumn    `json:"lapColumns"`
-	Laps       [][]string     `json:"laps"`
+	Sport                string         `json:"sport"`
+	Start                string         `json:"start"`
+	Metrics              []sports.Value `json:"metrics"`
+	HeartRateZones       []hrZone       `json:"heartRateZones"`
+	HeartRateZonesSource string         `json:"heartRateZonesSource"`
+	LapColumns           []lapColumn    `json:"lapColumns"`
+	Laps                 [][]string     `json:"laps"`
 }
 
 type detail struct {
@@ -82,6 +94,13 @@ func Index(r *web.Request) *web.Response {
 	return inertia.Render("Activities/Index", inertia.Props{"activities": rows, "skipped": skipped})
 }
 
+func zoneRange(z sports.HeartRateZone) string {
+	if z.Zone == 0 {
+		return fmt.Sprintf("< %d bpm", z.High)
+	}
+	return fmt.Sprintf("%d–%d bpm", z.Low, z.High)
+}
+
 func metricOr(d sports.Definition, seg sports.Segment, key, missing string) string {
 	m, ok := d.Lookup(key)
 	if !ok {
@@ -103,14 +122,47 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	dir := services.From(r).ActivitiesDir
+	fallbacks := map[fit.Sport][]uint8{}
+	fallbackIDs := map[fit.Sport]string{}
+	fallbackFor := func(sport fit.Sport) ([]uint8, string) {
+		if _, ok := fallbacks[sport]; !ok {
+			b, id := actions.HeartRateZoneBoundaries(r, dir, sport)
+			fallbacks[sport], fallbackIDs[sport] = b, id
+		}
+		return fallbacks[sport], fallbackIDs[sport]
+	}
+
 	sessions := make([]session, 0, len(a.Sessions))
-	for _, s := range a.Sessions {
+	for i, s := range a.Sessions {
 		seg := sports.SessionSegment(a, s)
 		d := sports.For(s.Sport)
 		sv := session{
 			Sport:   s.Sport.String(),
 			Start:   s.StartTime.UTC().Format("2006-01-02 15:04"),
 			Metrics: sports.Values(d.Summary, seg),
+		}
+		var fallback []uint8
+		var fallbackID string
+		if _, ok := a.SessionTimeInZone(i); !ok {
+			fallback, fallbackID = fallbackFor(s.Sport)
+		}
+		zones, recorded := sports.HeartRateZones(a, i, fallback)
+		sv.HeartRateZones = make([]hrZone, 0, len(zones))
+		for _, z := range zones {
+			sv.HeartRateZones = append(sv.HeartRateZones, hrZone{
+				Zone:    z.Zone,
+				Range:   zoneRange(z),
+				Time:    z.Time.Round(time.Second).String(),
+				Percent: math.Round(z.Percent*10) / 10,
+			})
+		}
+		if len(zones) > 0 {
+			if recorded {
+				sv.HeartRateZonesSource = "Recorded by device"
+			} else {
+				sv.HeartRateZonesSource = fmt.Sprintf("Calculated from heart-rate samples using zones from %s", fallbackID)
+			}
 		}
 		sv.LapColumns = make([]lapColumn, 0, len(d.Laps))
 		for _, m := range d.Laps {

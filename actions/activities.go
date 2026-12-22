@@ -19,6 +19,7 @@ type ActivitySession struct {
 	File     string
 	Activity fit.Activity
 	Session  fit.Session
+	Index    int
 }
 
 type ActivityFailure struct {
@@ -48,12 +49,13 @@ func ListActivities(ctx context.Context, dir string) ([]ActivitySession, []Activ
 			failures = append(failures, ActivityFailure{File: name, Err: err})
 			continue
 		}
-		for _, s := range a.Sessions {
+		for i, s := range a.Sessions {
 			sessions = append(sessions, ActivitySession{
 				ID:       strings.TrimSuffix(name, filepath.Ext(name)),
 				File:     name,
 				Activity: a,
 				Session:  s,
+				Index:    i,
 			})
 		}
 	}
@@ -63,6 +65,30 @@ func ListActivities(ctx context.Context, dir string) ([]ActivitySession, []Activ
 	})
 
 	return sessions, failures, nil
+}
+
+func HeartRateZoneBoundaries(ctx context.Context, dir string, sport fit.Sport) ([]uint8, string) {
+	sessions, _, err := ListActivities(ctx, dir)
+	if err != nil {
+		return nil, ""
+	}
+
+	var anyID string
+	var anyBoundaries []uint8
+	for i := len(sessions) - 1; i >= 0; i-- {
+		s := sessions[i]
+		t, ok := s.Activity.SessionTimeInZone(s.Index)
+		if !ok {
+			continue
+		}
+		if anyBoundaries == nil {
+			anyID, anyBoundaries = s.ID, t.HeartRateZoneHighBoundary
+		}
+		if s.Session.Sport == sport {
+			return t.HeartRateZoneHighBoundary, s.ID
+		}
+	}
+	return anyBoundaries, anyID
 }
 
 func FindActivity(ctx context.Context, dir, id string) (fit.Activity, error) {
@@ -105,6 +131,7 @@ func decodeActivity(path string) (fit.Activity, error) {
 		a.Laps = append(a.Laps, part.Laps...)
 		a.Records = append(a.Records, part.Records...)
 		a.Lengths = append(a.Lengths, part.Lengths...)
+		a.TimeInZones = append(a.TimeInZones, part.TimeInZones...)
 	}
 	return a, nil
 }

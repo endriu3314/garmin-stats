@@ -12,10 +12,19 @@ interface LapColumn {
     label: string;
 }
 
+interface HeartRateZone {
+    zone: number;
+    range: string;
+    time: string;
+    percent: number;
+}
+
 interface Session {
     sport: string;
     start: string;
     metrics: MetricValue[];
+    heartRateZones: HeartRateZone[];
+    heartRateZonesSource: string;
     lapColumns: LapColumn[];
     laps: string[][];
 }
@@ -33,11 +42,28 @@ const sportBadge: Record<string, string> = {
     walking: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
 };
 
+const zoneColors = [
+    'bg-zinc-300 dark:bg-zinc-600',
+    'bg-sky-400 dark:bg-sky-500',
+    'bg-emerald-400 dark:bg-emerald-500',
+    'bg-amber-400 dark:bg-amber-500',
+    'bg-orange-400 dark:bg-orange-500',
+    'bg-red-400 dark:bg-red-500',
+];
+
 function toMarkdown(activity: Props['activity']): string {
     const lines = [`Below is a Garmin activity (${activity.id}) exported from my FIT file. Please analyze it.`, ''];
     for (const s of activity.sessions) {
         lines.push(`## ${s.sport} — ${s.start} (UTC)`, '');
         for (const m of s.metrics) lines.push(`- ${m.label}: ${m.value}`);
+        if (s.heartRateZones.length > 0) {
+            lines.push('', '### Heart rate zones', '');
+            lines.push('| Zone | Range | Time | % |');
+            lines.push('|---|---|---|---|');
+            for (const z of s.heartRateZones)
+                lines.push(`| Zone ${z.zone} | ${z.range} | ${z.time} | ${z.percent.toFixed(1)} |`);
+            if (s.heartRateZonesSource) lines.push('', `_${s.heartRateZonesSource}_`);
+        }
         if (s.laps.length > 0) {
             lines.push('', '### Laps', '');
             lines.push(`| # | ${s.lapColumns.map((c) => c.label).join(' | ')} |`);
@@ -107,6 +133,45 @@ export default function Show({ activity }: Props) {
                                     </div>
                                 ))}
                             </div>
+
+                            {s.heartRateZones.length > 0 && (
+                                <div className="mt-6">
+                                    <h3 className="text-lg font-medium">Heart rate zones</h3>
+                                    <div className="mt-3 rounded-lg border border-[#e3e3e0] bg-white px-4 py-4 dark:border-[#3E3E3A] dark:bg-[#161615]">
+                                        <div className="space-y-2.5">
+                                            {s.heartRateZones.map((z) => (
+                                                <div key={z.zone} className="flex items-center gap-3 text-sm">
+                                                    <span className="w-14 shrink-0 font-medium whitespace-nowrap">
+                                                        Zone {z.zone}
+                                                    </span>
+                                                    <span className="w-24 shrink-0 tabular-nums whitespace-nowrap text-[#706f6c] dark:text-[#A1A09A]">
+                                                        {z.range}
+                                                    </span>
+                                                    <div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[#f0efec] dark:bg-[#232322]">
+                                                        <div
+                                                            className={`h-full rounded-full ${zoneColors[z.zone] ?? zoneColors[zoneColors.length - 1]}`}
+                                                            style={{
+                                                                width: `${z.percent > 0 ? Math.max(z.percent, 1) : 0}%`,
+                                                            }}
+                                                        />
+                                                    </div>
+                                                    <span className="w-16 shrink-0 text-right tabular-nums">
+                                                        {z.time}
+                                                    </span>
+                                                    <span className="w-14 shrink-0 text-right tabular-nums text-[#706f6c] dark:text-[#A1A09A]">
+                                                        {z.percent.toFixed(1)}%
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                        {s.heartRateZonesSource && (
+                                            <p className="mt-3 text-xs text-[#706f6c] dark:text-[#A1A09A]">
+                                                {s.heartRateZonesSource}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
 
                             {s.laps.length > 0 && (
                                 <div className="mt-6">
