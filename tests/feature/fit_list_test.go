@@ -33,6 +33,7 @@ func TestFitList(t *testing.T) {
 		AssertOutputContains("activity.fit").
 		AssertOutputContains("cycling").
 		AssertOutputContains("10.6 km/h").
+		AssertOutputContains("1500 m").
 		AssertOutputContains("1:40 /100m").
 		AssertOutputContains("11:54 /km").
 		AssertOutputContains(" - ").

@@ -15,9 +15,10 @@ import (
 var ErrActivityNotFound = errors.New("activity not found")
 
 type ActivitySession struct {
-	ID   string
-	File string
-	fit.Session
+	ID       string
+	File     string
+	Activity fit.Activity
+	Session  fit.Session
 }
 
 type ActivityFailure struct {
@@ -49,15 +50,16 @@ func ListActivities(ctx context.Context, dir string) ([]ActivitySession, []Activ
 		}
 		for _, s := range a.Sessions {
 			sessions = append(sessions, ActivitySession{
-				ID:      strings.TrimSuffix(name, filepath.Ext(name)),
-				File:    name,
-				Session: s,
+				ID:       strings.TrimSuffix(name, filepath.Ext(name)),
+				File:     name,
+				Activity: a,
+				Session:  s,
 			})
 		}
 	}
 
 	slices.SortStableFunc(sessions, func(a, b ActivitySession) int {
-		return a.StartTime.Compare(b.StartTime)
+		return a.Session.StartTime.Compare(b.Session.StartTime)
 	})
 
 	return sessions, failures, nil
@@ -102,6 +104,7 @@ func decodeActivity(path string) (fit.Activity, error) {
 		a.Sessions = append(a.Sessions, part.Sessions...)
 		a.Laps = append(a.Laps, part.Laps...)
 		a.Records = append(a.Records, part.Records...)
+		a.Lengths = append(a.Lengths, part.Lengths...)
 	}
 	return a, nil
 }

@@ -1,29 +1,29 @@
 import { Head, Link } from '@inertiajs/react';
+import { useState } from 'react';
 
-interface Summary {
-    start: string;
-    duration: string;
-    elapsed: string;
-    distance: number;
-    pace: string;
-    avgHeartRate: number;
-    maxHeartRate: number;
-    avgCadence: number;
-    maxCadence: number;
-    ascent: number;
-    descent: number;
-    calories: number;
+interface MetricValue {
+    key: string;
+    label: string;
+    value: string;
 }
 
-interface Session extends Summary {
+interface LapColumn {
+    key: string;
+    label: string;
+}
+
+interface Session {
     sport: string;
+    start: string;
+    metrics: MetricValue[];
+    lapColumns: LapColumn[];
+    laps: string[][];
 }
 
 interface Props {
     activity: {
         id: string;
         sessions: Session[];
-        laps: Summary[];
     };
 }
 
@@ -33,26 +33,35 @@ const sportBadge: Record<string, string> = {
     walking: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
 };
 
+function toMarkdown(activity: Props['activity']): string {
+    const lines = [`Below is a Garmin activity (${activity.id}) exported from my FIT file. Please analyze it.`, ''];
+    for (const s of activity.sessions) {
+        lines.push(`## ${s.sport} — ${s.start} (UTC)`, '');
+        for (const m of s.metrics) lines.push(`- ${m.label}: ${m.value}`);
+        if (s.laps.length > 0) {
+            lines.push('', '### Laps', '');
+            lines.push(`| # | ${s.lapColumns.map((c) => c.label).join(' | ')} |`);
+            lines.push(`|---|${s.lapColumns.map(() => '---').join('|')}|`);
+            s.laps.forEach((lap, i) => lines.push(`| ${i + 1} | ${lap.join(' | ')} |`));
+        }
+        lines.push('');
+    }
+    return lines.join('\n').trimEnd() + '\n';
+}
+
 export default function Show({ activity }: Props) {
     const first = activity.sessions[0];
+    const [copied, setCopied] = useState(false);
+
+    const copy = async () => {
+        await navigator.clipboard.writeText(toMarkdown(activity));
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+    };
     const numeric = 'px-4 py-2.5 text-right tabular-nums whitespace-nowrap';
 
-    const stats = (s: Summary) =>
-        [
-            { label: 'Duration', value: s.duration },
-            { label: 'Elapsed', value: s.elapsed },
-            { label: 'Distance (km)', value: s.distance.toFixed(2) },
-            { label: 'Pace / Speed', value: s.pace },
-            { label: 'Avg HR', value: `${s.avgHeartRate}`, hidden: s.avgHeartRate === 0 },
-            { label: 'Max HR', value: `${s.maxHeartRate}`, hidden: s.maxHeartRate === 0 },
-            { label: 'Avg cadence', value: `${s.avgCadence}`, hidden: s.avgCadence === 0 },
-            {
-                label: 'Ascent / Descent (m)',
-                value: `${s.ascent} / ${s.descent}`,
-                hidden: s.ascent === 0 && s.descent === 0,
-            },
-            { label: 'Calories', value: `${s.calories}`, hidden: s.calories === 0 },
-        ].filter((stat) => !stat.hidden);
+    const badge = (sport: string) =>
+        `inline-block rounded-full px-3 py-1 text-sm font-medium ${sportBadge[sport] ?? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-500/15 dark:text-zinc-300'}`;
 
     return (
         <>
@@ -65,73 +74,86 @@ export default function Show({ activity }: Props) {
                     </Link>
 
                     <div className="mt-4 flex items-center gap-3">
-                        {first && (
-                            <span
-                                className={`inline-block rounded-full px-3 py-1 text-sm font-medium ${sportBadge[first.sport] ?? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-500/15 dark:text-zinc-300'}`}
-                            >
-                                {first.sport}
-                            </span>
-                        )}
+                        {first && <span className={badge(first.sport)}>{first.sport}</span>}
                         <h1 className="text-2xl font-medium">{first ? first.start : activity.id}</h1>
+                        <button
+                            type="button"
+                            onClick={copy}
+                            className="ml-auto rounded-md border border-[#e3e3e0] bg-white px-3 py-1.5 text-sm font-medium hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:bg-[#161615] dark:hover:bg-[#232322]"
+                        >
+                            {copied ? 'Copied!' : 'Copy for Claude'}
+                        </button>
                     </div>
                     <p className="mt-1 font-mono text-xs text-[#706f6c] dark:text-[#A1A09A]">{activity.id}</p>
 
                     {activity.sessions.map((s, i) => (
                         <section key={i} className="mt-6">
+                            {activity.sessions.length > 1 && (
+                                <h2 className="mb-3 flex items-center gap-3 text-lg font-medium">
+                                    <span className={badge(s.sport)}>{s.sport}</span>
+                                    {s.start}
+                                </h2>
+                            )}
                             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                                {stats(s).map((stat) => (
+                                {s.metrics.map((m) => (
                                     <div
-                                        key={stat.label}
+                                        key={m.key}
                                         className="rounded-lg border border-[#e3e3e0] bg-white px-4 py-3 dark:border-[#3E3E3A] dark:bg-[#161615]"
                                     >
                                         <p className="text-xs tracking-wide text-[#706f6c] uppercase dark:text-[#A1A09A]">
-                                            {stat.label}
+                                            {m.label}
                                         </p>
-                                        <p className="mt-1 text-lg font-medium tabular-nums">{stat.value}</p>
+                                        <p className="mt-1 text-lg font-medium tabular-nums">{m.value}</p>
                                     </div>
                                 ))}
                             </div>
+
+                            {s.laps.length > 0 && (
+                                <div className="mt-6">
+                                    <h3 className="text-lg font-medium">Laps</h3>
+                                    <div className="mt-3 overflow-x-auto rounded-lg border border-[#e3e3e0] bg-white dark:border-[#3E3E3A] dark:bg-[#161615]">
+                                        <table className="w-full min-w-[680px] text-sm">
+                                            <thead>
+                                                <tr className="border-b border-[#e3e3e0] text-left text-xs tracking-wide text-[#706f6c] uppercase dark:border-[#3E3E3A] dark:text-[#A1A09A]">
+                                                    <th className="px-4 py-3 font-medium">#</th>
+                                                    {s.lapColumns.map((c) => (
+                                                        <th
+                                                            key={c.key}
+                                                            className={`${c.key === 'start' ? 'px-4 py-2.5 whitespace-nowrap' : numeric} font-medium`}
+                                                        >
+                                                            {c.label}
+                                                        </th>
+                                                    ))}
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {s.laps.map((lap, j) => (
+                                                    <tr
+                                                        key={j}
+                                                        className="border-b border-[#e3e3e0] last:border-0 odd:bg-[#FDFDFC] even:bg-white hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:odd:bg-[#161615] dark:even:bg-[#1a1a19] dark:hover:bg-[#232322]"
+                                                    >
+                                                        <td className="px-4 py-2.5">{j + 1}</td>
+                                                        {lap.map((cell, k) => (
+                                                            <td
+                                                                key={k}
+                                                                className={
+                                                                    s.lapColumns[k].key === 'start'
+                                                                        ? 'px-4 py-2.5 whitespace-nowrap'
+                                                                        : numeric
+                                                                }
+                                                            >
+                                                                {cell}
+                                                            </td>
+                                                        ))}
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
                         </section>
                     ))}
-
-                    {activity.laps.length > 0 && (
-                        <section className="mt-8">
-                            <h2 className="text-lg font-medium">Laps</h2>
-                            <div className="mt-3 overflow-x-auto rounded-lg border border-[#e3e3e0] bg-white dark:border-[#3E3E3A] dark:bg-[#161615]">
-                                <table className="w-full min-w-[680px] text-sm">
-                                    <thead>
-                                        <tr className="border-b border-[#e3e3e0] text-left text-xs tracking-wide text-[#706f6c] uppercase dark:border-[#3E3E3A] dark:text-[#A1A09A]">
-                                            <th className="px-4 py-3 font-medium">#</th>
-                                            <th className="px-4 py-3 font-medium">Start</th>
-                                            <th className={`${numeric} font-medium`}>Duration</th>
-                                            <th className={`${numeric} font-medium`}>Distance (km)</th>
-                                            <th className={`${numeric} font-medium`}>Pace / Speed</th>
-                                            <th className={`${numeric} font-medium`}>Avg HR</th>
-                                            <th className={`${numeric} font-medium`}>Max HR</th>
-                                            <th className={`${numeric} font-medium`}>Calories</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {activity.laps.map((lap, i) => (
-                                            <tr
-                                                key={i}
-                                                className="border-b border-[#e3e3e0] last:border-0 odd:bg-[#FDFDFC] even:bg-white hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:odd:bg-[#161615] dark:even:bg-[#1a1a19] dark:hover:bg-[#232322]"
-                                            >
-                                                <td className="px-4 py-2.5">{i + 1}</td>
-                                                <td className="px-4 py-2.5 whitespace-nowrap">{lap.start}</td>
-                                                <td className={numeric}>{lap.duration}</td>
-                                                <td className={numeric}>{lap.distance.toFixed(2)}</td>
-                                                <td className={numeric}>{lap.pace}</td>
-                                                <td className={numeric}>{lap.avgHeartRate}</td>
-                                                <td className={numeric}>{lap.maxHeartRate}</td>
-                                                <td className={numeric}>{lap.calories}</td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </section>
-                    )}
                 </main>
             </div>
         </>

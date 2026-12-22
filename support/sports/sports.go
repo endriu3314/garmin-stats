@@ -1,0 +1,191 @@
+package sports
+
+import (
+	"fmt"
+	"math"
+	"time"
+
+	"app/support/fit"
+)
+
+type Segment struct {
+	Sport fit.Sport
+	fit.Summary
+	Lengths    []fit.Length
+	PoolLength float64
+}
+
+func SessionSegment(a fit.Activity, s fit.Session) Segment {
+	return Segment{
+		Sport:      s.Sport,
+		Summary:    s.Summary,
+		Lengths:    a.SessionLengths(s),
+		PoolLength: s.PoolLength,
+	}
+}
+
+func LapSegments(a fit.Activity, s fit.Session) []Segment {
+	laps := a.SessionLaps(s)
+	segs := make([]Segment, 0, len(laps))
+	for _, l := range laps {
+		segs = append(segs, Segment{
+			Sport:      s.Sport,
+			Summary:    l.Summary,
+			Lengths:    a.LapLengths(l),
+			PoolLength: s.PoolLength,
+		})
+	}
+	return segs
+}
+
+type Metric struct {
+	Key   string
+	Label string
+	value func(Segment) (string, bool)
+}
+
+func (m Metric) Value(seg Segment) (string, bool) {
+	return m.value(seg)
+}
+
+func metric(key, label string, value func(Segment) (string, bool)) Metric {
+	return Metric{Key: key, Label: label, value: value}
+}
+
+var (
+	metricStart = metric("start", "Start", func(s Segment) (string, bool) {
+		return s.StartTime.UTC().Format("2006-01-02 15:04"), !s.StartTime.IsZero()
+	})
+	metricDuration = metric("duration", "Duration", func(s Segment) (string, bool) {
+		return s.TimerTime.Round(time.Second).String(), s.TimerTime > 0
+	})
+	metricElapsed = metric("elapsed", "Elapsed", func(s Segment) (string, bool) {
+		return s.ElapsedTime.Round(time.Second).String(), s.ElapsedTime > 0
+	})
+	metricDistanceKm = metric("distance", "Distance", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%.2f km", s.Distance/1000), s.Distance > 0
+	})
+	metricDistanceM = metric("distance", "Distance", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%.0f m", s.Distance), s.Distance > 0
+	})
+	metricSpeedKmh = metric("pace", "Speed", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%.1f km/h", s.AvgSpeed*3.6), s.AvgSpeed > 0
+	})
+	metricMaxSpeedKmh = metric("maxSpeed", "Max speed", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%.1f km/h", s.MaxSpeed*3.6), s.MaxSpeed > 0
+	})
+	metricPaceKm = metric("pace", "Pace", func(s Segment) (string, bool) {
+		return minSec(1000/s.AvgSpeed) + " /km", s.AvgSpeed > 0
+	})
+	metricPace100m = metric("pace", "Pace", func(s Segment) (string, bool) {
+		return minSec(100/s.AvgSpeed) + " /100m", s.AvgSpeed > 0
+	})
+	metricSwolf = metric("swolf", "SWOLF", func(s Segment) (string, bool) {
+		sw := fit.Swolf(s.Lengths)
+		return fmt.Sprintf("%d", sw), sw > 0
+	})
+	metricPoolLength = metric("poolLength", "Pool length", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%.0f m", s.PoolLength), s.PoolLength > 0
+	})
+	metricAvgHR = metric("avgHeartRate", "Avg HR", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d bpm", s.AvgHeartRate), s.AvgHeartRate > 0
+	})
+	metricMaxHR = metric("maxHeartRate", "Max HR", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d bpm", s.MaxHeartRate), s.MaxHeartRate > 0
+	})
+	metricCalories = metric("calories", "Calories", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d kcal", s.Calories), s.Calories > 0
+	})
+	metricAscent = metric("ascent", "Ascent", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d m", s.TotalAscent), s.TotalAscent > 0
+	})
+	metricDescent = metric("descent", "Descent", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d m", s.TotalDescent), s.TotalDescent > 0
+	})
+	metricCadenceRpm = metric("cadence", "Cadence", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d rpm", s.AvgCadence), s.AvgCadence > 0
+	})
+	metricMaxCadenceRpm = metric("maxCadence", "Max cadence", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d rpm", s.MaxCadence), s.MaxCadence > 0
+	})
+	metricCadenceSpm = metric("cadence", "Cadence", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d spm", 2*int(s.AvgCadence)), s.AvgCadence > 0
+	})
+	metricMaxCadenceSpm = metric("maxCadence", "Max cadence", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d spm", 2*int(s.MaxCadence)), s.MaxCadence > 0
+	})
+	metricAvgPower = metric("power", "Avg power", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d W", s.AvgPower), s.AvgPower > 0
+	})
+	metricMaxPower = metric("maxPower", "Max power", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d W", s.MaxPower), s.MaxPower > 0
+	})
+)
+
+func minSec(seconds float64) string {
+	total := int(math.Round(seconds))
+	return fmt.Sprintf("%d:%02d", total/60, total%60)
+}
+
+type Definition struct {
+	Summary []Metric
+	Laps    []Metric
+}
+
+func For(s fit.Sport) Definition {
+	switch s {
+	case fit.SportSwimming:
+		return swimming
+	case fit.SportCycling:
+		return cycling
+	case fit.SportWalking:
+		return walking
+	default:
+		return generic
+	}
+}
+
+func (d Definition) Lookup(key string) (Metric, bool) {
+	for _, m := range d.Summary {
+		if m.Key == key {
+			return m, true
+		}
+	}
+	return Metric{}, false
+}
+
+var swimming = Definition{
+	Summary: []Metric{metricDuration, metricElapsed, metricDistanceM, metricPace100m, metricSwolf, metricPoolLength, metricAvgHR, metricMaxHR, metricCalories},
+	Laps:    []Metric{metricStart, metricDuration, metricDistanceM, metricPace100m, metricSwolf, metricAvgHR, metricMaxHR},
+}
+
+var cycling = Definition{
+	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricMaxSpeedKmh, metricCadenceRpm, metricMaxCadenceRpm, metricAvgPower, metricMaxPower, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories},
+	Laps:    []Metric{metricStart, metricDuration, metricDistanceKm, metricSpeedKmh, metricCadenceRpm, metricAvgPower, metricAvgHR, metricMaxHR},
+}
+
+var walking = Definition{
+	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricMaxCadenceSpm, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories},
+	Laps:    []Metric{metricStart, metricDuration, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricAvgHR, metricMaxHR},
+}
+
+var generic = Definition{
+	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricAvgHR, metricMaxHR, metricCalories},
+	Laps:    []Metric{metricStart, metricDuration, metricDistanceKm, metricSpeedKmh, metricAvgHR, metricMaxHR},
+}
+
+type Value struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+func Values(metrics []Metric, seg Segment) []Value {
+	vals := make([]Value, 0, len(metrics))
+	for _, m := range metrics {
+		if v, ok := m.Value(seg); ok {
+			vals = append(vals, Value{Key: m.Key, Label: m.Label, Value: v})
+		}
+	}
+	return vals
+}

@@ -2,7 +2,6 @@ package activities
 
 import (
 	"errors"
-	"math"
 	"net/http"
 	"time"
 
@@ -11,20 +10,21 @@ import (
 
 	"app/actions"
 	"app/services"
-	"app/support/fit"
+	"app/support/sports"
 )
 
 type activity struct {
-	ID           string  `json:"id"`
-	File         string  `json:"file"`
-	Sport        string  `json:"sport"`
-	Start        string  `json:"start"`
-	Duration     string  `json:"duration"`
-	Distance     float64 `json:"distance"`
-	Pace         string  `json:"pace"`
-	AvgHeartRate int     `json:"avgHeartRate"`
-	MaxHeartRate int     `json:"maxHeartRate"`
-	Calories     int     `json:"calories"`
+	ID           string `json:"id"`
+	File         string `json:"file"`
+	Sport        string `json:"sport"`
+	Start        string `json:"start"`
+	Duration     string `json:"duration"`
+	Distance     string `json:"distance"`
+	Pace         string `json:"pace"`
+	Swolf        string `json:"swolf"`
+	AvgHeartRate int    `json:"avgHeartRate"`
+	MaxHeartRate int    `json:"maxHeartRate"`
+	Calories     int    `json:"calories"`
 }
 
 type skippedFile struct {
@@ -32,30 +32,22 @@ type skippedFile struct {
 	Error string `json:"error"`
 }
 
-type summary struct {
-	Start        string  `json:"start"`
-	Duration     string  `json:"duration"`
-	Elapsed      string  `json:"elapsed"`
-	Distance     float64 `json:"distance"`
-	Pace         string  `json:"pace"`
-	AvgHeartRate int     `json:"avgHeartRate"`
-	MaxHeartRate int     `json:"maxHeartRate"`
-	AvgCadence   int     `json:"avgCadence"`
-	MaxCadence   int     `json:"maxCadence"`
-	Ascent       int     `json:"ascent"`
-	Descent      int     `json:"descent"`
-	Calories     int     `json:"calories"`
+type lapColumn struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
 }
 
 type session struct {
-	Sport string `json:"sport"`
-	summary
+	Sport      string         `json:"sport"`
+	Start      string         `json:"start"`
+	Metrics    []sports.Value `json:"metrics"`
+	LapColumns []lapColumn    `json:"lapColumns"`
+	Laps       [][]string     `json:"laps"`
 }
 
 type detail struct {
 	ID       string    `json:"id"`
 	Sessions []session `json:"sessions"`
-	Laps     []summary `json:"laps"`
 }
 
 func Index(r *web.Request) *web.Response {
@@ -66,17 +58,20 @@ func Index(r *web.Request) *web.Response {
 
 	rows := make([]activity, 0, len(sessions))
 	for _, s := range sessions {
+		seg := sports.SessionSegment(s.Activity, s.Session)
+		d := sports.For(s.Session.Sport)
 		rows = append(rows, activity{
 			ID:           s.ID,
 			File:         s.File,
-			Sport:        s.Sport.String(),
-			Start:        s.StartTime.UTC().Format("2006-01-02 15:04"),
-			Duration:     s.TimerTime.Round(time.Second).String(),
-			Distance:     math.Round(s.Distance/10) / 100,
-			Pace:         s.Sport.Pace(s.AvgSpeed),
-			AvgHeartRate: int(s.AvgHeartRate),
-			MaxHeartRate: int(s.MaxHeartRate),
-			Calories:     int(s.Calories),
+			Sport:        s.Session.Sport.String(),
+			Start:        s.Session.StartTime.UTC().Format("2006-01-02 15:04"),
+			Duration:     s.Session.TimerTime.Round(time.Second).String(),
+			Distance:     metricOr(d, seg, "distance", "-"),
+			Pace:         metricOr(d, seg, "pace", "-"),
+			Swolf:        metricOr(d, seg, "swolf", ""),
+			AvgHeartRate: int(s.Session.AvgHeartRate),
+			MaxHeartRate: int(s.Session.MaxHeartRate),
+			Calories:     int(s.Session.Calories),
 		})
 	}
 	skipped := make([]skippedFile, 0, len(failures))
@@ -85,6 +80,17 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("Activities/Index", inertia.Props{"activities": rows, "skipped": skipped})
+}
+
+func metricOr(d sports.Definition, seg sports.Segment, key, missing string) string {
+	m, ok := d.Lookup(key)
+	if !ok {
+		return missing
+	}
+	if v, ok := m.Value(seg); ok {
+		return v
+	}
+	return "-"
 }
 
 func Show(r *web.Request) *web.Response {
@@ -97,41 +103,36 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	var sport fit.Sport
-	if len(a.Sessions) > 0 {
-		sport = a.Sessions[0].Sport
-	}
 	sessions := make([]session, 0, len(a.Sessions))
 	for _, s := range a.Sessions {
-		sessions = append(sessions, session{Sport: s.Sport.String(), summary: newSummary(s.Summary, s.Sport)})
-	}
-	laps := make([]summary, 0, len(a.Laps))
-	for _, l := range a.Laps {
-		laps = append(laps, newSummary(l.Summary, sport))
+		seg := sports.SessionSegment(a, s)
+		d := sports.For(s.Sport)
+		sv := session{
+			Sport:   s.Sport.String(),
+			Start:   s.StartTime.UTC().Format("2006-01-02 15:04"),
+			Metrics: sports.Values(d.Summary, seg),
+		}
+		sv.LapColumns = make([]lapColumn, 0, len(d.Laps))
+		for _, m := range d.Laps {
+			sv.LapColumns = append(sv.LapColumns, lapColumn{Key: m.Key, Label: m.Label})
+		}
+		lapSegs := sports.LapSegments(a, s)
+		sv.Laps = make([][]string, 0, len(lapSegs))
+		for _, ls := range lapSegs {
+			row := make([]string, len(d.Laps))
+			for i, m := range d.Laps {
+				if v, ok := m.Value(ls); ok {
+					row[i] = v
+				} else {
+					row[i] = "-"
+				}
+			}
+			sv.Laps = append(sv.Laps, row)
+		}
+		sessions = append(sessions, sv)
 	}
 
 	return inertia.Render("Activities/Show", inertia.Props{
-		"activity": detail{
-			ID:       id,
-			Sessions: sessions,
-			Laps:     laps,
-		},
+		"activity": detail{ID: id, Sessions: sessions},
 	})
-}
-
-func newSummary(s fit.Summary, sport fit.Sport) summary {
-	return summary{
-		Start:        s.StartTime.UTC().Format("2006-01-02 15:04"),
-		Duration:     s.TimerTime.Round(time.Second).String(),
-		Elapsed:      s.ElapsedTime.Round(time.Second).String(),
-		Distance:     math.Round(s.Distance/10) / 100,
-		Pace:         sport.Pace(s.AvgSpeed),
-		AvgHeartRate: int(s.AvgHeartRate),
-		MaxHeartRate: int(s.MaxHeartRate),
-		AvgCadence:   int(s.AvgCadence),
-		MaxCadence:   int(s.MaxCadence),
-		Ascent:       int(s.TotalAscent),
-		Descent:      int(s.TotalDescent),
-		Calories:     int(s.Calories),
-	}
 }

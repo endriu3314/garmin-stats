@@ -6,8 +6,9 @@ interface Activity {
     sport: string;
     start: string;
     duration: string;
-    distance: number;
+    distance: string;
     pace: string;
+    swolf: string;
     avgHeartRate: number;
     maxHeartRate: number;
     calories: number;
@@ -42,6 +43,8 @@ export default function Index({ activities, skipped }: Props) {
         `${activities.length} ${activities.length === 1 ? 'activity' : 'activities'}: ` +
         `${counts.cycling} cycling, ${counts.swimming} swimming, ${counts.walking} walking` +
         (counts.other > 0 ? `, ${counts.other} other` : '');
+
+    const showSwolf = activities.some((a) => a.swolf !== '');
 
     const numeric = 'px-4 py-2.5 text-right tabular-nums whitespace-nowrap';
 
@@ -78,8 +81,9 @@ export default function Index({ activities, skipped }: Props) {
                                         <th className="px-4 py-3 font-medium">Sport</th>
                                         <th className="px-4 py-3 font-medium">Start</th>
                                         <th className={`${numeric} font-medium`}>Duration</th>
-                                        <th className={`${numeric} font-medium`}>Distance (km)</th>
+                                        <th className={`${numeric} font-medium`}>Distance</th>
                                         <th className={`${numeric} font-medium`}>Pace / Speed</th>
+                                        {showSwolf && <th className={`${numeric} font-medium`}>SWOLF</th>}
                                         <th className={`${numeric} font-medium`}>Avg HR</th>
                                         <th className={`${numeric} font-medium`}>Max HR</th>
                                         <th className={`${numeric} font-medium`}>Calories</th>
@@ -105,8 +109,9 @@ export default function Index({ activities, skipped }: Props) {
                                             </td>
                                             <td className="px-4 py-2.5 whitespace-nowrap">{a.start}</td>
                                             <td className={numeric}>{a.duration}</td>
-                                            <td className={numeric}>{a.distance.toFixed(2)}</td>
+                                            <td className={numeric}>{a.distance}</td>
                                             <td className={numeric}>{a.pace}</td>
+                                            {showSwolf && <td className={numeric}>{a.swolf || '-'}</td>}
                                             <td className={numeric}>{a.avgHeartRate}</td>
                                             <td className={numeric}>{a.maxHeartRate}</td>
                                             <td className={numeric}>{a.calories}</td>

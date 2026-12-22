@@ -1,9 +1,6 @@
 package fit
 
-import (
-	"fmt"
-	"math"
-)
+import "fmt"
 
 var messageNames = map[uint16]string{
 	0:   "file_id",
@@ -54,25 +51,6 @@ func (s Sport) String() string {
 	return fmt.Sprintf("sport_%d", uint8(s))
 }
 
-func (s Sport) Pace(mps float64) string {
-	if mps <= 0 {
-		return "-"
-	}
-	switch s {
-	case SportWalking:
-		return minSec(1000/mps) + " /km"
-	case SportSwimming:
-		return minSec(100/mps) + " /100m"
-	default:
-		return fmt.Sprintf("%.1f km/h", mps*3.6)
-	}
-}
-
-func minSec(seconds float64) string {
-	total := int(math.Round(seconds))
-	return fmt.Sprintf("%d:%02d", total/60, total%60)
-}
-
 type scaleOffset struct {
 	scale  float64
 	offset float64
@@ -81,7 +59,7 @@ type scaleOffset struct {
 var fieldScales = map[uint16]map[uint8]scaleOffset{
 	18: {
 		7: {1000, 0}, 8: {1000, 0}, 9: {100, 0},
-		14: {1000, 0}, 15: {1000, 0}, 124: {1000, 0}, 125: {1000, 0},
+		14: {1000, 0}, 15: {1000, 0}, 44: {100, 0}, 124: {1000, 0}, 125: {1000, 0},
 	},
 	19: {
 		7: {1000, 0}, 8: {1000, 0}, 9: {100, 0},
@@ -90,6 +68,9 @@ var fieldScales = map[uint16]map[uint8]scaleOffset{
 	20: {
 		2: {5, 500}, 5: {100, 0}, 6: {1000, 0},
 		73: {1000, 0}, 78: {5, 500},
+	},
+	101: {
+		3: {1000, 0}, 4: {1000, 0}, 6: {1000, 0},
 	},
 }
 

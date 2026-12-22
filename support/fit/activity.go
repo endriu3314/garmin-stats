@@ -1,12 +1,16 @@
 package fit
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 type Activity struct {
 	FileID   FileID
 	Sessions []Session
 	Laps     []Lap
 	Records  []Record
+	Lengths  []Length
 }
 
 type FileID struct {
@@ -29,15 +33,31 @@ type Summary struct {
 }
 
 type Session struct {
-	Timestamp time.Time
-	Sport     Sport
-	SubSport  uint8
+	Timestamp              time.Time
+	Sport                  Sport
+	SubSport               uint8
+	PoolLength             float64
+	FirstLapIndex, NumLaps uint16
+	HasLapIndex            bool
 	Summary
 }
 
 type Lap struct {
-	Timestamp time.Time
+	Timestamp                    time.Time
+	Index                        uint16
+	FirstLengthIndex, NumLengths uint16
+	HasLengthIndex               bool
 	Summary
+}
+
+type Length struct {
+	Index       uint16
+	StartTime   time.Time
+	ElapsedTime time.Duration
+	TimerTime   time.Duration
+	Strokes     uint16
+	AvgSpeed    float64
+	Active      bool
 }
 
 type Record struct {
@@ -64,10 +84,15 @@ func NewActivity(f File) Activity {
 				ProductName:  m.str(8),
 			}
 		case 18:
+			_, hasLapIndex := m.Field(26)
 			a.Sessions = append(a.Sessions, Session{
-				Timestamp: m.time(253),
-				Sport:     Sport(m.uint(5)),
-				SubSport:  uint8(m.uint(6)),
+				Timestamp:     m.time(253),
+				Sport:         Sport(m.uint(5)),
+				SubSport:      uint8(m.uint(6)),
+				PoolLength:    m.scaledFirst(44),
+				FirstLapIndex: uint16(m.uint(25)),
+				NumLaps:       uint16(m.uint(26)),
+				HasLapIndex:   hasLapIndex,
 				Summary: newSummary(m, summaryNums{
 					avgSpeed: 14, maxSpeed: 15, enhAvgSpeed: 124, enhMaxSpeed: 125,
 					avgHeartRate: 16, maxHeartRate: 17, avgCadence: 18, maxCadence: 19,
@@ -75,8 +100,13 @@ func NewActivity(f File) Activity {
 				}),
 			})
 		case 19:
+			_, hasLengthIndex := m.Field(32)
 			a.Laps = append(a.Laps, Lap{
-				Timestamp: m.time(253),
+				Timestamp:        m.time(253),
+				Index:            uint16(m.uint(254)),
+				FirstLengthIndex: uint16(m.uint(35)),
+				NumLengths:       uint16(m.uint(32)),
+				HasLengthIndex:   hasLengthIndex,
 				Summary: newSummary(m, summaryNums{
 					avgSpeed: 13, maxSpeed: 14, enhAvgSpeed: 110, enhMaxSpeed: 111,
 					avgHeartRate: 15, maxHeartRate: 16, avgCadence: 17, maxCadence: 18,
@@ -85,9 +115,85 @@ func NewActivity(f File) Activity {
 			})
 		case 20:
 			a.Records = append(a.Records, newRecord(m))
+		case 101:
+			a.Lengths = append(a.Lengths, Length{
+				Index:       uint16(m.uint(254)),
+				StartTime:   m.time(2),
+				ElapsedTime: scaledDuration(m, 3),
+				TimerTime:   scaledDuration(m, 4),
+				Strokes:     uint16(m.uint(5)),
+				AvgSpeed:    m.scaledFirst(6),
+				Active:      m.uint(12) == 1,
+			})
 		}
 	}
 	return a
+}
+
+func scaledDuration(m Message, num uint8) time.Duration {
+	v, _ := m.scaled(num)
+	return seconds(v)
+}
+
+func (a Activity) SessionLaps(s Session) []Lap {
+	var laps []Lap
+	if s.HasLapIndex {
+		end := uint32(s.FirstLapIndex) + uint32(s.NumLaps)
+		for _, l := range a.Laps {
+			if uint32(l.Index) >= uint32(s.FirstLapIndex) && uint32(l.Index) < end {
+				laps = append(laps, l)
+			}
+		}
+		return laps
+	}
+	end := s.StartTime.Add(s.ElapsedTime)
+	for _, l := range a.Laps {
+		if !l.StartTime.Before(s.StartTime) && l.StartTime.Before(end) {
+			laps = append(laps, l)
+		}
+	}
+	return laps
+}
+
+func (a Activity) SessionLengths(s Session) []Length {
+	var lengths []Length
+	end := s.StartTime.Add(s.ElapsedTime)
+	for _, l := range a.Lengths {
+		if !l.StartTime.Before(s.StartTime) && l.StartTime.Before(end) {
+			lengths = append(lengths, l)
+		}
+	}
+	return lengths
+}
+
+func (a Activity) LapLengths(l Lap) []Length {
+	if !l.HasLengthIndex {
+		return a.SessionLengths(Session{Summary: l.Summary})
+	}
+	var lengths []Length
+	end := uint32(l.FirstLengthIndex) + uint32(l.NumLengths)
+	for _, le := range a.Lengths {
+		if uint32(le.Index) >= uint32(l.FirstLengthIndex) && uint32(le.Index) < end {
+			lengths = append(lengths, le)
+		}
+	}
+	return lengths
+}
+
+func Swolf(lengths []Length) int {
+	var sum float64
+	var n int
+	for _, l := range lengths {
+		if !l.Active || l.Strokes == 0 {
+			continue
+		}
+		sum += l.TimerTime.Seconds() + float64(l.Strokes)
+		n++
+	}
+	if n == 0 {
+		return 0
+	}
+	return int(math.Round(sum / float64(n)))
 }
 
 type summaryNums struct {

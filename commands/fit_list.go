@@ -12,6 +12,7 @@ import (
 	"app/actions"
 	"app/services"
 	"app/support/fit"
+	"app/support/sports"
 )
 
 // ListFit lists FIT activities in a folder.
@@ -48,13 +49,23 @@ func (*ListFit) Run(ctx context.Context, c *console.Console) error {
 	for _, r := range sessions {
 		s := r.Session
 		counts[s.Sport]++
+		seg := sports.SessionSegment(r.Activity, s)
+		d := sports.For(s.Sport)
+		render := func(key string) string {
+			if m, ok := d.Lookup(key); ok {
+				if v, ok := m.Value(seg); ok {
+					return v
+				}
+			}
+			return "-"
+		}
 		rows = append(rows, []string{
 			r.File,
 			s.Sport.String(),
 			s.StartTime.UTC().Format("2006-01-02 15:04"),
 			s.TimerTime.Round(time.Second).String(),
-			fmt.Sprintf("%.2f", s.Distance/1000),
-			s.Sport.Pace(s.AvgSpeed),
+			render("distance"),
+			render("pace"),
 			strconv.Itoa(int(s.AvgHeartRate)),
 			strconv.Itoa(int(s.MaxHeartRate)),
 			strconv.Itoa(int(s.Calories)),

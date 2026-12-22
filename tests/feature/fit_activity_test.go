@@ -88,6 +88,64 @@ func TestNewActivity(t *testing.T) {
 	}
 }
 
+func TestSwimActivity(t *testing.T) {
+	files := mustDecodeFIT(t, swimFixture())
+	a := fit.NewActivity(files[0])
+
+	if len(a.Lengths) != 8 {
+		t.Fatalf("got %d lengths", len(a.Lengths))
+	}
+	l := a.Lengths[0]
+	if !l.StartTime.Equal(time.Unix(631065600+1100000000, 0).UTC()) ||
+		l.ElapsedTime != 45*time.Second || l.TimerTime != 40*time.Second ||
+		l.Strokes != 11 || l.AvgSpeed != 0.9 || !l.Active {
+		t.Errorf("length = %+v", l)
+	}
+	if a.Lengths[2].Active {
+		t.Error("idle length marked active")
+	}
+	if a.Lengths[7].Index != 7 {
+		t.Errorf("length index = %d, want 7", a.Lengths[7].Index)
+	}
+
+	if len(a.Sessions) != 1 || len(a.Laps) != 4 {
+		t.Fatalf("got %d sessions, %d laps", len(a.Sessions), len(a.Laps))
+	}
+	s := a.Sessions[0]
+	if s.PoolLength != 25 {
+		t.Errorf("pool length = %v, want 25", s.PoolLength)
+	}
+	if !s.HasLapIndex || s.FirstLapIndex != 0 || s.NumLaps != 4 {
+		t.Errorf("session lap index = %v %d+%d", s.HasLapIndex, s.FirstLapIndex, s.NumLaps)
+	}
+	if got := fit.Swolf(a.SessionLengths(s)); got != 51 {
+		t.Errorf("session swolf = %d, want 51", got)
+	}
+
+	laps := a.SessionLaps(s)
+	if len(laps) != 4 {
+		t.Fatalf("session laps = %d, want 4", len(laps))
+	}
+	if l := laps[0]; l.Index != 0 || !l.HasLengthIndex || l.FirstLengthIndex != 0 || l.NumLengths != 4 {
+		t.Errorf("lap 1 index = %d, length index = %v %d+%d", l.Index, l.HasLengthIndex, l.FirstLengthIndex, l.NumLengths)
+	}
+	if got := fit.Swolf(a.LapLengths(laps[0])); got != 51 {
+		t.Errorf("lap 1 swolf = %d, want 51", got)
+	}
+	if got := fit.Swolf(a.LapLengths(laps[1])); got != 0 {
+		t.Errorf("rest lap swolf = %d, want 0 (num_lengths 0 despite overlapping lengths)", got)
+	}
+	if got := fit.Swolf(a.LapLengths(laps[2])); got != 50 {
+		t.Errorf("lap 3 swolf = %d, want 50", got)
+	}
+	if laps[3].HasLengthIndex {
+		t.Error("fallback lap has length index")
+	}
+	if got := fit.Swolf(a.LapLengths(laps[3])); got != 50 {
+		t.Errorf("fallback lap swolf = %d, want 50 (time window)", got)
+	}
+}
+
 func TestSportString(t *testing.T) {
 	tests := []struct {
 		sport fit.Sport

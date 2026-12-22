@@ -18,6 +18,7 @@ func TestActivitiesIndex(t *testing.T) {
 	}
 	for name, data := range map[string][]byte{
 		"activity.fit": fixture,
+		"swim.fit":     swimFixture(),
 		"broken.fit":   []byte("definitely not a fit file"),
 		"notes.txt":    []byte("not a fit file"),
 	} {
@@ -33,8 +34,15 @@ func TestActivitiesIndex(t *testing.T) {
 		AssertProp("activities.0.id", "activity").
 		AssertProp("activities.0.file", "activity.fit").
 		AssertProp("activities.0.sport", "cycling").
+		AssertProp("activities.0.distance", "10.50 km").
 		AssertProp("activities.0.pace", "10.6 km/h").
-		AssertPropMissing("activities.1").
+		AssertProp("activities.0.swolf", "").
+		AssertProp("activities.1.id", "swim").
+		AssertProp("activities.1.sport", "swimming").
+		AssertProp("activities.1.distance", "1250 m").
+		AssertProp("activities.1.pace", "1:40 /100m").
+		AssertProp("activities.1.swolf", "51").
+		AssertPropMissing("activities.2").
 		AssertProp("skipped.0.file", "broken.fit")
 }
 
@@ -44,8 +52,13 @@ func TestActivityShow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "ride.fit"), fixture, 0o644); err != nil {
-		t.Fatal(err)
+	for name, data := range map[string][]byte{
+		"ride.fit": fixture,
+		"swim.fit": swimFixture(),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	client := tests.New(t, laraveltest.Env(map[string]string{"ACTIVITIES_DIR": dir}))
@@ -54,9 +67,31 @@ func TestActivityShow(t *testing.T) {
 		AssertInertia("Activities/Show").
 		AssertProp("activity.id", "ride").
 		AssertProp("activity.sessions.0.sport", "cycling").
-		AssertProp("activity.sessions.0.pace", "10.6 km/h").
-		AssertProp("activity.laps.0.distance", 10.5).
-		AssertPropMissing("activity.laps.1")
+		AssertProp("activity.sessions.0.metrics.2.key", "distance").
+		AssertProp("activity.sessions.0.metrics.2.value", "10.50 km").
+		AssertProp("activity.sessions.0.metrics.3.key", "pace").
+		AssertProp("activity.sessions.0.metrics.3.value", "10.6 km/h").
+		AssertProp("activity.sessions.0.metrics.4.value", "16.6 km/h").
+		AssertProp("activity.sessions.0.lapColumns.4.key", "cadence").
+		AssertProp("activity.sessions.0.laps.0.2", "10.50 km").
+		AssertProp("activity.sessions.0.laps.0.4", "85 rpm").
+		AssertPropMissing("activity.sessions.0.laps.1")
+
+	client.Get("/activities/swim").
+		AssertOK().
+		AssertInertia("Activities/Show").
+		AssertProp("activity.sessions.0.sport", "swimming").
+		AssertProp("activity.sessions.0.metrics.2.value", "1250 m").
+		AssertProp("activity.sessions.0.metrics.3.value", "1:40 /100m").
+		AssertProp("activity.sessions.0.metrics.4.value", "51").
+		AssertProp("activity.sessions.0.metrics.5.value", "25 m").
+		AssertProp("activity.sessions.0.lapColumns.4.key", "swolf").
+		AssertProp("activity.sessions.0.laps.0.2", "600 m").
+		AssertProp("activity.sessions.0.laps.0.4", "51").
+		AssertProp("activity.sessions.0.laps.1.4", "-").
+		AssertProp("activity.sessions.0.laps.2.4", "50").
+		AssertProp("activity.sessions.0.laps.3.4", "50").
+		AssertPropMissing("activity.sessions.0.laps.4")
 
 	client.Get("/activities/missing").AssertNotFound()
 	client.Get("/activities/..%2F.env").AssertNotFound()

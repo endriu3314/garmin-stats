@@ -137,6 +137,67 @@ func sessionFixture(sport uint8, start uint32, avgSpeed uint16, distance uint32)
 		fitDataRecord(0, payloads...))
 }
 
+func swimFixture() []byte {
+	length := func(idx uint16, start uint32, elapsed, timer uint32, strokes uint16, active bool) []byte {
+		typ := byte(0)
+		if active {
+			typ = 1
+		}
+		return fitDataRecord(3, fitU32(start), fitU32(elapsed), fitU32(timer), fitU16(strokes), fitU16(900), fitU16(idx), []byte{typ})
+	}
+	records := append(fileIDRecords(),
+		fitDefRecord(1, false, 18, [][3]byte{
+			{253, 4, 0x86}, {2, 4, 0x86}, {5, 1, 0},
+			{7, 4, 0x86}, {8, 4, 0x86}, {9, 4, 0x86}, {11, 2, 0x84},
+			{14, 2, 0x84}, {16, 1, 2}, {17, 1, 2}, {44, 2, 0x84},
+			{25, 2, 0x84}, {26, 2, 0x84},
+		}, nil),
+		fitDataRecord(1,
+			fitU32(1100001800), fitU32(1100000000), []byte{5},
+			fitU32(1800000), fitU32(1700000), fitU32(125000), fitU16(400),
+			fitU16(1000), []byte{140}, []byte{160}, fitU16(2500),
+			fitU16(0), fitU16(4)),
+		fitDefRecord(2, false, 19, [][3]byte{
+			{253, 4, 0x86}, {2, 4, 0x86}, {7, 4, 0x86}, {8, 4, 0x86},
+			{9, 4, 0x86}, {11, 2, 0x84}, {13, 2, 0x84}, {15, 1, 2}, {16, 1, 2},
+			{32, 2, 0x84}, {35, 2, 0x84}, {254, 2, 0x84},
+		}, nil),
+		fitDataRecord(2,
+			fitU32(1100000600), fitU32(1100000000), fitU32(600000), fitU32(580000),
+			fitU32(60000), fitU16(200), fitU16(950), []byte{138}, []byte{150},
+			fitU16(4), fitU16(0), fitU16(0)),
+		fitDataRecord(2,
+			fitU32(1100000660), fitU32(1100000600), fitU32(60000), fitU32(55000),
+			fitU32(0), fitU16(10), fitU16(0), []byte{0}, []byte{0},
+			fitU16(0), fitU16(4), fitU16(1)),
+		fitDataRecord(2,
+			fitU32(1100000900), fitU32(1100000660), fitU32(240000), fitU32(230000),
+			fitU32(40000), fitU16(210), fitU16(1050), []byte{142}, []byte{155},
+			fitU16(3), fitU16(4), fitU16(2)),
+		fitDefRecord(4, false, 19, [][3]byte{
+			{253, 4, 0x86}, {2, 4, 0x86}, {7, 4, 0x86}, {8, 4, 0x86},
+			{9, 4, 0x86}, {11, 2, 0x84}, {13, 2, 0x84}, {15, 1, 2}, {16, 1, 2},
+			{254, 2, 0x84},
+		}, nil),
+		fitDataRecord(4,
+			fitU32(1100001800), fitU32(1100001200), fitU32(600000), fitU32(590000),
+			fitU32(25000), fitU16(100), fitU16(1000), []byte{130}, []byte{140},
+			fitU16(3)),
+		fitDefRecord(3, false, 101, [][3]byte{
+			{2, 4, 0x86}, {3, 4, 0x86}, {4, 4, 0x86}, {5, 2, 0x84}, {6, 2, 0x84}, {254, 2, 0x84}, {12, 1, 0},
+		}, nil),
+		length(0, 1100000000, 45000, 40000, 11, true),
+		length(1, 1100000040, 42000, 41000, 12, true),
+		length(2, 1100000080, 30000, 0, 0, false),
+		length(3, 1100000120, 40000, 40000, 10, true),
+		length(4, 1100000600, 38000, 38000, 12, true),
+		length(5, 1100000630, 35000, 35000, 0, true),
+		length(6, 1100001300, 40000, 36000, 14, true),
+		length(7, 1100002000, 30000, 30000, 10, true),
+	)
+	return encodeFITFile(14, records...)
+}
+
 func mustDecodeFIT(t *testing.T, data []byte) []fit.File {
 	t.Helper()
 	files, err := fit.Decode(bytes.NewReader(data))
