@@ -45,7 +45,7 @@ export interface ActivitySession {
     route: {
         points: [number, number][];
         time: number[];
-        gradients: SeriesChannel[];
+        gradients: Omit<SeriesChannel, 'avg' | 'max'>[];
     };
     swim: Swim;
     series: Series;

@@ -115,6 +115,16 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.series.channels.5.values", []float64{20, 21, 22}).
 		AssertPropMissing("activity.sessions.0.series.channels.6").
 		AssertProp("activity.sessions.0.series.channels.0.values.0", 10.8).
+		AssertProp("activity.sessions.0.series.channels.0.avg", 10.6).
+		AssertProp("activity.sessions.0.series.channels.0.max", 16.6).
+		AssertProp("activity.sessions.0.series.channels.1.avg", 140.0).
+		AssertProp("activity.sessions.0.series.channels.1.max", 175.0).
+		AssertProp("activity.sessions.0.series.channels.2.avg", 122.0).
+		AssertProp("activity.sessions.0.series.channels.2.max", 124.0).
+		AssertProp("activity.sessions.0.series.channels.3.avg", 85.0).
+		AssertProp("activity.sessions.0.series.channels.3.max", 95.0).
+		AssertProp("activity.sessions.0.series.channels.4.avg", 200.0).
+		AssertProp("activity.sessions.0.series.channels.4.max", 380.0).
 		AssertProp("activity.sessions.0.swim.lengths", []string{}).
 		AssertProp("activity.sessions.0.swim.intervals", []string{}).
 		AssertProp("activity.sessions.0.swim.strokes", []string{}).

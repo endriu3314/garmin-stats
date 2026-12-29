@@ -136,7 +136,7 @@ func BuildSwim(a fit.Activity, s fit.Session) Swim {
 		prevEnd = l.StartTime.Add(l.ElapsedTime)
 	}
 
-	hr := buildSeries(a.SessionRecords(s), s.StartTime, []Gradient{gradientHeartRate})
+	hr := buildSeries(a.SessionRecords(s), s.Summary, []Gradient{gradientHeartRate})
 	if len(hr.Channels) > 0 {
 		for i, bpm := range hr.Channels[0].Values {
 			swim.HeartRate = append(swim.HeartRate, SwimHeartRate{

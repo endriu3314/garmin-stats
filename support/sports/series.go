@@ -13,10 +13,20 @@ const (
 	seriesPauseGap  = 10 * time.Second
 )
 
+type SeriesChannel struct {
+	Key    string     `json:"key"`
+	Label  string     `json:"label"`
+	Unit   string     `json:"unit"`
+	Invert bool       `json:"invert"`
+	Avg    float64    `json:"avg"`
+	Max    float64    `json:"max"` // best (minimum) value when Invert is true
+	Values []*float64 `json:"values"`
+}
+
 type Series struct {
 	Time     []float64       `json:"time"`     // seconds since session start
 	Distance []float64       `json:"distance"` // km
-	Channels []RouteGradient `json:"channels"`
+	Channels []SeriesChannel `json:"channels"`
 }
 
 func BuildSeries(a fit.Activity, s fit.Session) Series {
@@ -25,14 +35,29 @@ func BuildSeries(a fit.Activity, s fit.Session) Series {
 	if d.HasMap() {
 		records = a.SessionRecords(s)
 	}
-	return buildSeries(records, s.StartTime, d.Gradients)
+	return buildSeries(records, s.Summary, d.Gradients)
 }
 
-func buildSeries(records []fit.Record, start time.Time, gradients []Gradient) Series {
-	series := Series{Time: []float64{}, Distance: []float64{}, Channels: []RouteGradient{}}
+func buildSeries(records []fit.Record, summary fit.Summary, gradients []Gradient) Series {
+	series := Series{Time: []float64{}, Distance: []float64{}, Channels: []SeriesChannel{}}
 	if len(records) == 0 {
 		return series
 	}
+	totalSums := make([]float64, len(gradients))
+	totalCounts := make([]int, len(gradients))
+	extremes := make([]float64, len(gradients))
+	for _, r := range records {
+		for i, g := range gradients {
+			if v, ok := g.value(r); ok {
+				totalSums[i] += v
+				if totalCounts[i] == 0 || (g.Invert && v < extremes[i]) || (!g.Invert && v > extremes[i]) {
+					extremes[i] = v
+				}
+				totalCounts[i]++
+			}
+		}
+	}
+
 	runs, pauses := seriesRuns(records, gradients)
 	// The point budget can only be met if every run and pause fit.
 	points := min(len(records)+pauses, max(maxSeriesPoints, len(runs)+pauses))
@@ -48,7 +73,7 @@ func buildSeries(records []fit.Record, start time.Time, gradients []Gradient) Se
 			next := run[0]
 			if gap := next.Timestamp.Sub(prev.Timestamp); gap > seriesPauseGap {
 				midpoint := prev.Timestamp.Add(gap / 2)
-				series.Time = append(series.Time, midpoint.Sub(start).Seconds())
+				series.Time = append(series.Time, midpoint.Sub(summary.StartTime).Seconds())
 				series.Distance = append(series.Distance, (prev.Distance+next.Distance)/2000)
 			}
 		}
@@ -61,18 +86,40 @@ func buildSeries(records []fit.Record, start time.Time, gradients []Gradient) Se
 		}
 		for j := range buckets {
 			bucket := run[j*len(run)/buckets : (j+1)*len(run)/buckets]
-			series.appendBucket(start, bucket, gradients, cols)
+			series.appendBucket(summary.StartTime, bucket, gradients, cols)
 		}
 	}
 	for i, g := range gradients {
-		if !slices.ContainsFunc(cols[i], func(v *float64) bool { return v != nil }) {
+		if totalCounts[i] == 0 {
 			continue
 		}
-		series.Channels = append(series.Channels, RouteGradient{
-			Key: g.Key, Label: g.Label, Unit: g.Unit, Invert: g.Invert, Values: cols[i],
+		avg := totalSums[i] / float64(totalCounts[i])
+		if g.summaryAvg != nil {
+			if v, ok := g.summaryAvg(summary); ok {
+				avg = v
+			}
+		}
+		extreme := extremes[i]
+		if g.summaryMax != nil {
+			if v, ok := g.summaryMax(summary); ok {
+				extreme = v
+			}
+		}
+		series.Channels = append(series.Channels, SeriesChannel{
+			Key: g.Key, Label: g.Label, Unit: g.Unit, Invert: g.Invert,
+			Avg:    roundStat(avg, g.Unit),
+			Max:    roundStat(extreme, g.Unit),
+			Values: cols[i],
 		})
 	}
 	return series
+}
+
+func roundStat(v float64, unit string) float64 {
+	if unit == "km/h" {
+		return math.Round(v*10) / 10
+	}
+	return math.Round(v)
 }
 
 func seriesRuns(records []fit.Record, gradients []Gradient) ([][]fit.Record, int) {

@@ -272,40 +272,76 @@ type Gradient struct {
 	Key, Label, Unit string
 	Invert           bool // true when a higher value means slower (pace), so fast colors like speed
 	value            func(fit.Record) (float64, bool)
+	summaryAvg       func(fit.Summary) (float64, bool)
+	summaryMax       func(fit.Summary) (float64, bool)
 }
 
-func gradient(key, label, unit string, invert bool, value func(fit.Record) (float64, bool)) Gradient {
-	return Gradient{Key: key, Label: label, Unit: unit, Invert: invert, value: value}
+func gradient(
+	key, label, unit string,
+	invert bool,
+	value func(fit.Record) (float64, bool),
+	summaryAvg, summaryMax func(fit.Summary) (float64, bool),
+) Gradient {
+	return Gradient{
+		Key: key, Label: label, Unit: unit, Invert: invert,
+		value: value, summaryAvg: summaryAvg, summaryMax: summaryMax,
+	}
 }
 
 var (
-	gradientSpeedKmh = gradient("speed", "Speed", "km/h", false, func(r fit.Record) (float64, bool) {
-		return r.Speed * 3.6, r.HasSpeed || r.Speed > 0
-	})
-	gradientPaceKm = gradient("pace", "Pace", "/km", true, func(r fit.Record) (float64, bool) {
-		if r.Speed < 0.5 {
-			return 0, false
-		}
-		return 1000 / r.Speed, true
-	})
-	gradientHeartRate = gradient("heartRate", "Heart rate", "bpm", false, func(r fit.Record) (float64, bool) {
-		return float64(r.HeartRate), r.HeartRate > 0
-	})
-	gradientElevation = gradient("elevation", "Elevation", "m", false, func(r fit.Record) (float64, bool) {
-		return r.Altitude, r.HasAltitude
-	})
-	gradientCadenceRpm = gradient("cadence", "Cadence", "rpm", false, func(r fit.Record) (float64, bool) {
-		return float64(r.Cadence), r.Cadence > 0
-	})
-	gradientCadenceSpm = gradient("cadence", "Cadence", "spm", false, func(r fit.Record) (float64, bool) {
-		return 2 * float64(r.Cadence), r.Cadence > 0
-	})
-	gradientPower = gradient("power", "Power", "W", false, func(r fit.Record) (float64, bool) {
-		return float64(r.Power), r.HasPower
-	})
-	gradientTemperature = gradient("temperature", "Temperature", "°C", false, func(r fit.Record) (float64, bool) {
-		return float64(r.Temperature), r.HasTemperature
-	})
+	gradientSpeedKmh = gradient("speed", "Speed", "km/h", false,
+		func(r fit.Record) (float64, bool) { return r.Speed * 3.6, r.HasSpeed || r.Speed > 0 },
+		func(s fit.Summary) (float64, bool) { return s.AvgSpeed * 3.6, s.AvgSpeed > 0 },
+		func(s fit.Summary) (float64, bool) { return s.MaxSpeed * 3.6, s.MaxSpeed > 0 },
+	)
+	gradientPaceKm = gradient("pace", "Pace", "/km", true,
+		func(r fit.Record) (float64, bool) {
+			if r.Speed < 0.5 {
+				return 0, false
+			}
+			return 1000 / r.Speed, true
+		},
+		func(s fit.Summary) (float64, bool) {
+			if s.AvgSpeed <= 0 {
+				return 0, false
+			}
+			return 1000 / s.AvgSpeed, true
+		},
+		func(s fit.Summary) (float64, bool) {
+			if s.MaxSpeed <= 0 {
+				return 0, false
+			}
+			return 1000 / s.MaxSpeed, true
+		},
+	)
+	gradientHeartRate = gradient("heartRate", "Heart rate", "bpm", false,
+		func(r fit.Record) (float64, bool) { return float64(r.HeartRate), r.HeartRate > 0 },
+		func(s fit.Summary) (float64, bool) { return float64(s.AvgHeartRate), s.AvgHeartRate > 0 },
+		func(s fit.Summary) (float64, bool) { return float64(s.MaxHeartRate), s.MaxHeartRate > 0 },
+	)
+	gradientElevation = gradient("elevation", "Elevation", "m", false,
+		func(r fit.Record) (float64, bool) { return r.Altitude, r.HasAltitude },
+		nil, nil,
+	)
+	gradientCadenceRpm = gradient("cadence", "Cadence", "rpm", false,
+		func(r fit.Record) (float64, bool) { return float64(r.Cadence), r.Cadence > 0 },
+		func(s fit.Summary) (float64, bool) { return float64(s.AvgCadence), s.AvgCadence > 0 },
+		func(s fit.Summary) (float64, bool) { return float64(s.MaxCadence), s.MaxCadence > 0 },
+	)
+	gradientCadenceSpm = gradient("cadence", "Cadence", "spm", false,
+		func(r fit.Record) (float64, bool) { return 2 * float64(r.Cadence), r.Cadence > 0 },
+		func(s fit.Summary) (float64, bool) { return 2 * float64(s.AvgCadence), s.AvgCadence > 0 },
+		func(s fit.Summary) (float64, bool) { return 2 * float64(s.MaxCadence), s.MaxCadence > 0 },
+	)
+	gradientPower = gradient("power", "Power", "W", false,
+		func(r fit.Record) (float64, bool) { return float64(r.Power), r.HasPower },
+		func(s fit.Summary) (float64, bool) { return float64(s.AvgPower), s.HasAvgPower },
+		func(s fit.Summary) (float64, bool) { return float64(s.MaxPower), s.HasMaxPower },
+	)
+	gradientTemperature = gradient("temperature", "Temperature", "°C", false,
+		func(r fit.Record) (float64, bool) { return float64(r.Temperature), r.HasTemperature },
+		nil, nil,
+	)
 )
 
 type RouteGradient struct {

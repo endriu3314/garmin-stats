@@ -7,6 +7,8 @@ export interface SeriesChannel {
     label: string;
     unit: string;
     invert: boolean;
+    avg: number;
+    max: number;
     values: (number | null)[];
 }
 
@@ -153,8 +155,12 @@ export default function ActivityCharts({ series, onHoverTime, focusInterval, onC
                 )}
                 {series.channels.map((c, i) => {
                     const present = values[i];
-                    const avg = present.reduce((a, b) => a + b, 0) / present.length;
-                    const extreme = c.invert ? present[0] : present[present.length - 1];
+                    const stats = focusedData?.length
+                        ? {
+                              avg: present.reduce((a, b) => a + b, 0) / present.length,
+                              max: c.invert ? present[0] : present[present.length - 1],
+                          }
+                        : c;
                     const color = COLORS[c.key] ?? '#0ea5e9';
                     const area = AREA_CHANNELS.has(c.key);
                     const hasIsolatedPoint = data.some(
@@ -170,7 +176,7 @@ export default function ActivityCharts({ series, onHoverTime, focusInterval, onC
                                 <span className="font-medium">{c.label}</span>
                                 <span className={muted}>
                                     {present.length
-                                        ? `avg ${formatChannel(avg, c.unit)} · ${c.invert ? 'best' : 'max'} ${formatChannel(extreme, c.unit)}`
+                                        ? `avg ${formatChannel(stats.avg, c.unit)} · ${c.invert ? 'best' : 'max'} ${formatChannel(stats.max, c.unit)}`
                                         : 'No samples'}
                                 </span>
                             </div>
