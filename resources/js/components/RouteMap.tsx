@@ -20,6 +20,13 @@ const GRAY = '#9ca3af';
 const SOLID = '#f53003';
 const BINS = 32;
 
+// Muting OSM tiles with a filter avoids depending on a keyed basemap provider.
+const TILE_FILTER = {
+    light: 'grayscale(0.85) contrast(0.9) brightness(1.04)',
+    dark: 'invert(1) hue-rotate(180deg) grayscale(0.85) brightness(0.85) contrast(0.85)',
+};
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
 // blue -> cyan -> green -> yellow -> red
 const STOPS: [number, [number, number, number]][] = [
     [0, [37, 99, 235]],
@@ -117,14 +124,25 @@ export default function RouteMap({ route }: { route: Route }) {
         if (!ref.current || route.points.length < 2) return;
         let cancelled = false;
         let map: Map | undefined;
+        const scheme = window.matchMedia(DARK_QUERY);
+        let onSchemeChange: (() => void) | undefined;
 
         void import('leaflet').then((L) => {
             if (cancelled || !ref.current) return;
             map = L.map(ref.current, { preferCanvas: true });
+            const container = map.getContainer();
+            const tilePane = map.getPane('tilePane');
             L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
                 maxZoom: 19,
             }).addTo(map);
+            onSchemeChange = () => {
+                const dark = scheme.matches;
+                if (tilePane) tilePane.style.filter = dark ? TILE_FILTER.dark : TILE_FILTER.light;
+                container.style.background = dark ? '#262626' : '#f2f2f0';
+            };
+            onSchemeChange();
+            scheme.addEventListener('change', onSchemeChange);
             const layer = L.layerGroup().addTo(map);
             const opts = { radius: 6, color: '#ffffff', weight: 2, fillOpacity: 1 };
             const markers = [
@@ -137,6 +155,7 @@ export default function RouteMap({ route }: { route: Route }) {
 
         return () => {
             cancelled = true;
+            if (onSchemeChange) scheme.removeEventListener('change', onSchemeChange);
             setCtx(null);
             map?.remove();
         };
