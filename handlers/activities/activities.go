@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"go.laravel.com/inertia"
@@ -52,18 +53,25 @@ type hrZone struct {
 }
 
 type session struct {
-	Sport                string         `json:"sport"`
-	Start                string         `json:"start"`
-	Metrics              []sports.Value `json:"metrics"`
-	HeartRateZones       []hrZone       `json:"heartRateZones"`
-	HeartRateZonesSource string         `json:"heartRateZonesSource"`
-	LapColumns           []lapColumn    `json:"lapColumns"`
-	Laps                 [][]string     `json:"laps"`
-	LengthColumns        []lapColumn    `json:"lengthColumns"`
-	LapLengths           [][][]string   `json:"lapLengths"`
-	Route                sports.Route   `json:"route"`
-	Swim                 sports.Swim    `json:"swim"`
-	Series               sports.Series  `json:"series"`
+	Sport                string                  `json:"sport"`
+	Start                string                  `json:"start"`
+	Metrics              []sports.Value          `json:"metrics"`
+	HeartRateZones       []hrZone                `json:"heartRateZones"`
+	HeartRateZonesSource string                  `json:"heartRateZonesSource"`
+	LapColumns           []lapColumn             `json:"lapColumns"`
+	Laps                 [][]string              `json:"laps"`
+	LengthColumns        []lapColumn             `json:"lengthColumns"`
+	LapLengths           [][][]string            `json:"lapLengths"`
+	Route                sports.Route            `json:"route"`
+	Swim                 sports.Swim             `json:"swim"`
+	Series               sports.Series           `json:"series"`
+	RunningDynamics      *sports.RunningDynamics `json:"runningDynamics,omitempty"`
+	CyclingPower         *sports.CyclingPower    `json:"cyclingPower,omitempty"`
+	OpenWater            *openWater              `json:"openWater,omitempty"`
+}
+
+type openWater struct {
+	Metrics []sports.Value `json:"metrics"`
 }
 
 type detail struct {
@@ -171,11 +179,14 @@ func Show(r *web.Request) *web.Response {
 		}
 		return fallbacks[sport], fallbackIDs[sport]
 	}
+	powerFallback := sync.OnceValues(func() ([]uint16, string) {
+		return actions.PowerZoneBoundaries(r, dir, id)
+	})
 
 	sessions := make([]session, 0, len(a.Sessions))
 	for i, s := range a.Sessions {
 		seg := sports.SessionSegment(a, s)
-		d := sports.For(s.Sport)
+		d := sports.ForSession(a, s)
 		sv := session{
 			Sport:   s.Sport.String(),
 			Start:   s.StartTime.UTC().Format("2006-01-02 15:04"),
@@ -214,6 +225,14 @@ func Show(r *web.Request) *web.Response {
 		sv.Route = sports.BuildRoute(a, s)
 		sv.Swim = sports.BuildSwim(a, s)
 		sv.Series = sports.BuildSeries(a, s)
+		sv.RunningDynamics = sports.BuildRunningDynamics(a, s)
+		sv.CyclingPower = sports.BuildCyclingPower(a, i, powerFallback)
+		if sports.IsOpenWater(a, s) {
+			metrics := sports.OpenWaterMetrics(a, s)
+			if len(metrics) > 0 || len(sv.Route.Points) > 1 || len(sv.Series.Channels) > 0 {
+				sv.OpenWater = &openWater{Metrics: metrics}
+			}
+		}
 		sessions = append(sessions, sv)
 	}
 

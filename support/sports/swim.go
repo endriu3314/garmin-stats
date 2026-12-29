@@ -2,11 +2,53 @@ package sports
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"slices"
 
 	"app/support/fit"
 )
+
+func IsOpenWater(a fit.Activity, s fit.Session) bool {
+	if s.Sport != fit.SportSwimming {
+		return false
+	}
+	if s.SubSport == fit.SubSportOpenWater {
+		return true
+	}
+	return s.SubSport != fit.SubSportLapSwimming && len(a.SessionLengths(s)) == 0 &&
+		slices.ContainsFunc(a.SessionRecords(s), func(r fit.Record) bool { return r.HasPosition })
+}
+
+func OpenWaterMetrics(a fit.Activity, s fit.Session) []Value {
+	if !IsOpenWater(a, s) {
+		return nil
+	}
+	var metrics []Value
+	distance := s.Distance
+	if distance <= 0 {
+		for _, r := range a.SessionRecords(s) {
+			distance = max(distance, r.Distance)
+		}
+	}
+	if distance > 0 {
+		metrics = append(metrics, Value{"distance", "Distance", fmt.Sprintf("%.0f m", distance)})
+	}
+	speed := s.AvgSpeed
+	if speed <= 0 && s.TimerTime > 0 {
+		speed = distance / s.TimerTime.Seconds()
+	}
+	if speed > 0 {
+		metrics = append(metrics, Value{"pace", "Average pace", minSec(100/speed) + " /100m"})
+	}
+	if s.AvgCadence > 0 {
+		metrics = append(metrics, Value{"strokeRate", "Average stroke rate", fmt.Sprintf("%d spm", s.AvgCadence)})
+	}
+	if s.TotalCycles != nil {
+		metrics = append(metrics, Value{"strokes", "Total strokes", fmt.Sprintf("%.0f", *s.TotalCycles)})
+	}
+	return metrics
+}
 
 type SwimLength struct {
 	Index    int     `json:"index"` // 1-based, active lengths only, across session
@@ -52,7 +94,7 @@ func BuildSwim(a fit.Activity, s fit.Session) Swim {
 		HeartRate: []SwimHeartRate{},
 		Strokes:   []SwimStrokeTotal{},
 	}
-	if s.Sport != fit.SportSwimming {
+	if s.Sport != fit.SportSwimming || s.SubSport == fit.SubSportOpenWater {
 		return swim
 	}
 	lengths := a.SessionLengths(s)

@@ -44,8 +44,9 @@ function yDomain(present: number[]): [number, number] {
 }
 
 function formatChannel(v: number, unit: string): string {
-    if (unit === '/km') return `${formatPace(v)} /km`;
-    if (unit === 'km/h') return `${v.toFixed(1)} ${unit}`;
+    if (unit === '/km' || unit === '/100m') return `${formatPace(v)} ${unit}`;
+    if (unit === '%') return `${v.toFixed(1)}%`;
+    if (unit === 'km/h' || unit === 'mm' || unit === 'ms') return `${v.toFixed(1)} ${unit}`;
     return `${Math.round(v)} ${unit}`;
 }
 

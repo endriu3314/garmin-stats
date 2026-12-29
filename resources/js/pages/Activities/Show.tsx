@@ -1,4 +1,6 @@
 import ActivityCharts, { type Series } from '../../components/ActivityCharts';
+import CyclingPowerPanel, { type CyclingPower } from '../../components/CyclingPowerPanel';
+import FitMessageInspector from '../../components/FitMessageInspector';
 import RouteMap from '../../components/RouteMap';
 import {
     SwimHeartRateChart,
@@ -44,6 +46,9 @@ interface Session {
     };
     swim: Swim;
     series: Series;
+    runningDynamics?: { metrics: MetricValue[]; series: Series };
+    cyclingPower?: CyclingPower;
+    openWater?: { metrics: MetricValue[] | null };
 }
 
 interface RouteGradient {
@@ -81,7 +86,7 @@ function toMarkdown(activity: Props['activity']): string {
     const lines = [`Below is a Garmin activity (${activity.id}) exported from my FIT file. Please analyze it.`, ''];
     for (const s of activity.sessions) {
         lines.push(`## ${s.sport} — ${s.start} (UTC)`, '');
-        for (const m of s.metrics) lines.push(`- ${m.label}: ${m.value}`);
+        for (const m of [...s.metrics, ...(s.openWater?.metrics ?? [])]) lines.push(`- ${m.label}: ${m.value}`);
         if (s.heartRateZones.length > 0) {
             lines.push('', '### Heart rate zones', '');
             lines.push('| Zone | Range | Time | % |');
@@ -107,6 +112,23 @@ function toMarkdown(activity: Props['activity']): string {
         lines.push('');
     }
     return lines.join('\n').trimEnd() + '\n';
+}
+
+function MetricGrid({ metrics }: { metrics: MetricValue[] }) {
+    if (metrics.length === 0) return null;
+    return (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {metrics.map((m) => (
+                <div
+                    key={m.key}
+                    className="rounded-lg border border-[#e3e3e0] bg-white px-4 py-3 dark:border-[#3E3E3A] dark:bg-[#161615]"
+                >
+                    <p className="text-xs tracking-wide text-[#706f6c] uppercase dark:text-[#A1A09A]">{m.label}</p>
+                    <p className="mt-1 text-lg font-medium tabular-nums">{m.value}</p>
+                </div>
+            ))}
+        </div>
+    );
 }
 
 export default function Show({ activity }: Props) {
@@ -170,19 +192,20 @@ export default function Show({ activity }: Props) {
                                         {s.start}
                                     </h2>
                                 )}
-                                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                                    {s.metrics.map((m) => (
-                                        <div
-                                            key={m.key}
-                                            className="rounded-lg border border-[#e3e3e0] bg-white px-4 py-3 dark:border-[#3E3E3A] dark:bg-[#161615]"
-                                        >
-                                            <p className="text-xs tracking-wide text-[#706f6c] uppercase dark:text-[#A1A09A]">
-                                                {m.label}
-                                            </p>
-                                            <p className="mt-1 text-lg font-medium tabular-nums">{m.value}</p>
-                                        </div>
-                                    ))}
-                                </div>
+                                <MetricGrid metrics={s.metrics} />
+
+                                {s.runningDynamics && (
+                                    <section className="mt-6">
+                                        <h3 className="mb-3 text-lg font-medium">Running dynamics</h3>
+                                        <MetricGrid metrics={s.runningDynamics.metrics} />
+                                        {s.runningDynamics.series.channels.length > 0 && (
+                                            <div className="mt-3">
+                                                <ActivityCharts series={s.runningDynamics.series} />
+                                            </div>
+                                        )}
+                                    </section>
+                                )}
+                                {s.cyclingPower && <CyclingPowerPanel power={s.cyclingPower} />}
 
                                 {s.swim.intervals.length > 0 && (
                                     <div className="mt-6">
@@ -199,18 +222,23 @@ export default function Show({ activity }: Props) {
                                     </div>
                                 )}
 
-                                {s.route.points.length > 1 && (
-                                    <div className="mt-6">
-                                        <h3 className="text-lg font-medium">Map</h3>
-                                        <div className="relative z-0 isolate mt-3 overflow-hidden rounded-lg border border-[#e3e3e0] dark:border-[#3E3E3A]">
-                                            <RouteMap key={`${activity.id}-${i}`} route={s.route} />
-                                        </div>
-                                    </div>
-                                )}
-
-                                {s.series.channels.length > 0 && (
-                                    <div className="mt-6">
-                                        <ActivityCharts series={s.series} />
+                                {(s.openWater || s.route.points.length > 1 || s.series.channels.length > 0) && (
+                                    <div className="mt-6 space-y-6">
+                                        {s.openWater && (
+                                            <div>
+                                                <h3 className="mb-3 text-lg font-medium">Open-water swimming</h3>
+                                                <MetricGrid metrics={s.openWater.metrics ?? []} />
+                                            </div>
+                                        )}
+                                        {s.route.points.length > 1 && (
+                                            <div>
+                                                <h3 className="text-lg font-medium">Map</h3>
+                                                <div className="relative z-0 isolate mt-3 overflow-hidden rounded-lg border border-[#e3e3e0] dark:border-[#3E3E3A]">
+                                                    <RouteMap key={`${activity.id}-${i}`} route={s.route} />
+                                                </div>
+                                            </div>
+                                        )}
+                                        {s.series.channels.length > 0 && <ActivityCharts series={s.series} />}
                                     </div>
                                 )}
 
@@ -392,6 +420,7 @@ export default function Show({ activity }: Props) {
                             </section>
                         );
                     })}
+                    <FitMessageInspector activityId={activity.id} />
                 </main>
             </div>
         </>

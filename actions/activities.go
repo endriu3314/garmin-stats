@@ -91,10 +91,42 @@ func HeartRateZoneBoundaries(ctx context.Context, dir string, sport fit.Sport) (
 	return anyBoundaries, anyID
 }
 
+func PowerZoneBoundaries(ctx context.Context, dir, excludeID string) ([]uint16, string) {
+	sessions, _, err := ListActivities(ctx, dir)
+	if err != nil {
+		return nil, ""
+	}
+	for _, s := range slices.Backward(sessions) {
+		if s.ID == excludeID || s.Session.Sport != fit.SportCycling {
+			continue
+		}
+		if bounds := s.Activity.SessionPowerZones(s.Index).PowerZoneHighBoundary; len(bounds) > 0 {
+			return bounds, s.ID
+		}
+	}
+	return nil, ""
+}
+
 func FindActivity(ctx context.Context, dir, id string) (fit.Activity, error) {
+	path, err := activityPath(dir, id)
+	if err != nil {
+		return fit.Activity{}, err
+	}
+	return decodeActivity(path)
+}
+
+func FindActivityFiles(dir, id string) ([]fit.File, error) {
+	path, err := activityPath(dir, id)
+	if err != nil {
+		return nil, err
+	}
+	return decodeActivityFiles(path)
+}
+
+func activityPath(dir, id string) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return fit.Activity{}, fmt.Errorf("%s: %w", dir, err)
+		return "", fmt.Errorf("%s: %w", dir, err)
 	}
 	for _, e := range entries {
 		name := e.Name()
@@ -103,20 +135,23 @@ func FindActivity(ctx context.Context, dir, id string) (fit.Activity, error) {
 			continue
 		}
 		if strings.TrimSuffix(name, ext) == id {
-			return decodeActivity(filepath.Join(dir, name))
+			return filepath.Join(dir, name), nil
 		}
 	}
-	return fit.Activity{}, ErrActivityNotFound
+	return "", ErrActivityNotFound
+}
+
+func decodeActivityFiles(path string) ([]fit.File, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return fit.Decode(f)
 }
 
 func decodeActivity(path string) (fit.Activity, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return fit.Activity{}, err
-	}
-	defer f.Close()
-
-	files, err := fit.Decode(f)
+	files, err := decodeActivityFiles(path)
 	if err != nil {
 		return fit.Activity{}, err
 	}
@@ -131,6 +166,11 @@ func decodeActivity(path string) (fit.Activity, error) {
 		a.Laps = append(a.Laps, part.Laps...)
 		a.Records = append(a.Records, part.Records...)
 		a.Lengths = append(a.Lengths, part.Lengths...)
+		for j := range part.TimeInZones {
+			if part.TimeInZones[j].ReferenceMesg == 18 {
+				part.TimeInZones[j].ReferenceIndex += uint16(len(a.Sessions) - len(part.Sessions))
+			}
+		}
 		a.TimeInZones = append(a.TimeInZones, part.TimeInZones...)
 	}
 	return a, nil

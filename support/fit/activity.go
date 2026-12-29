@@ -31,15 +31,22 @@ type Summary struct {
 	AvgCadence, MaxCadence              uint8
 	AvgPower, MaxPower                  uint16
 	TotalAscent, TotalDescent, Calories uint16
+	Dynamics                            RunningDynamics
+	NormalizedPower, LeftBalance        *float64
+}
+
+type RunningDynamics struct {
+	VerticalOscillation, GroundContactTime, VerticalRatio, GroundContactBalance, StepLength *float64
 }
 
 type Session struct {
-	Timestamp              time.Time
-	Sport                  Sport
-	SubSport               uint8
-	PoolLength             float64
-	FirstLapIndex, NumLaps uint16
-	HasLapIndex            bool
+	Timestamp                                                    time.Time
+	Sport                                                        Sport
+	SubSport                                                     uint8
+	PoolLength                                                   float64
+	FirstLapIndex, NumLaps                                       uint16
+	HasLapIndex                                                  bool
+	TrainingStressScore, IntensityFactor, TotalWork, TotalCycles *float64
 	Summary
 }
 
@@ -68,6 +75,9 @@ type TimeInZone struct {
 	ReferenceMesg, ReferenceIndex uint16
 	HeartRateZoneHighBoundary     []uint8
 	TimeInHeartRateZone           []time.Duration
+	PowerZoneHighBoundary         []uint16
+	TimeInPowerZone               []time.Duration
+	FunctionalThresholdPower      *float64
 }
 
 type Record struct {
@@ -78,6 +88,9 @@ type Record struct {
 	Altitude, Distance, Speed float64
 	HeartRate, Cadence        uint8
 	Power                     uint16
+	HasPower                  bool
+	LeftBalance               *float64
+	Dynamics                  RunningDynamics
 	Temperature               int8
 }
 
@@ -97,17 +110,22 @@ func NewActivity(f File) Activity {
 		case 18:
 			_, hasLapIndex := m.Field(26)
 			a.Sessions = append(a.Sessions, Session{
-				Timestamp:     m.time(253),
-				Sport:         Sport(m.uint(5)),
-				SubSport:      uint8(m.uint(6)),
-				PoolLength:    m.scaledFirst(44),
-				FirstLapIndex: uint16(m.uint(25)),
-				NumLaps:       uint16(m.uint(26)),
-				HasLapIndex:   hasLapIndex,
+				Timestamp:           m.time(253),
+				Sport:               Sport(m.uint(5)),
+				SubSport:            uint8(m.uint(6)),
+				PoolLength:          m.scaledFirst(44),
+				FirstLapIndex:       uint16(m.uint(25)),
+				NumLaps:             uint16(m.uint(26)),
+				HasLapIndex:         hasLapIndex,
+				TrainingStressScore: m.optionalScaled(35),
+				IntensityFactor:     m.optionalScaled(36),
+				TotalWork:           m.optionalScaled(48),
+				TotalCycles:         m.optionalScaled(10),
 				Summary: newSummary(m, summaryNums{
 					avgSpeed: 14, maxSpeed: 15, enhAvgSpeed: 124, enhMaxSpeed: 125,
 					avgHeartRate: 16, maxHeartRate: 17, avgCadence: 18, maxCadence: 19,
 					avgPower: 20, maxPower: 21, ascent: 22, descent: 23, calories: 11,
+					dynamics: [5]uint8{89, 91, 132, 133, 134}, normalizedPower: 34, balance: 37,
 				}),
 			})
 		case 19:
@@ -122,6 +140,7 @@ func NewActivity(f File) Activity {
 					avgSpeed: 13, maxSpeed: 14, enhAvgSpeed: 110, enhMaxSpeed: 111,
 					avgHeartRate: 15, maxHeartRate: 16, avgCadence: 17, maxCadence: 18,
 					avgPower: 19, maxPower: 20, ascent: 21, descent: 22, calories: 11,
+					dynamics: [5]uint8{77, 79, 118, 119, 120}, normalizedPower: 33, balance: 34,
 				}),
 			})
 		case 20:
@@ -154,14 +173,27 @@ func scaledDuration(m Message, num uint8) time.Duration {
 
 func newTimeInZone(m Message) TimeInZone {
 	t := TimeInZone{
-		ReferenceMesg:  uint16(m.uint(0)),
-		ReferenceIndex: uint16(m.uint(1)),
+		ReferenceMesg:            uint16(m.uint(0)),
+		ReferenceIndex:           uint16(m.uint(1)),
+		FunctionalThresholdPower: m.optionalScaled(15),
 	}
 	for _, v := range m.uints(6) {
 		t.HeartRateZoneHighBoundary = append(t.HeartRateZoneHighBoundary, uint8(v))
 	}
 	for _, v := range m.uints(2) {
 		t.TimeInHeartRateZone = append(t.TimeInHeartRateZone, time.Duration(v)*time.Millisecond)
+	}
+	for _, v := range m.uints(9) {
+		if v == 0xffff {
+			break
+		}
+		t.PowerZoneHighBoundary = append(t.PowerZoneHighBoundary, uint16(v))
+	}
+	for _, v := range m.uints(5) {
+		if v == 0xffffffff {
+			v = 0
+		}
+		t.TimeInPowerZone = append(t.TimeInPowerZone, time.Duration(v)*time.Millisecond)
 	}
 	return t
 }
@@ -174,6 +206,25 @@ func (a Activity) SessionTimeInZone(i int) (TimeInZone, bool) {
 		}
 	}
 	return TimeInZone{}, false
+}
+
+func (a Activity) SessionPowerZones(i int) TimeInZone {
+	var zones TimeInZone
+	for _, t := range a.TimeInZones {
+		if t.ReferenceMesg != 18 || int(t.ReferenceIndex) != i {
+			continue
+		}
+		if len(t.PowerZoneHighBoundary) > 0 {
+			zones.PowerZoneHighBoundary = t.PowerZoneHighBoundary
+		}
+		if len(t.TimeInPowerZone) > 0 {
+			zones.TimeInPowerZone = t.TimeInPowerZone
+		}
+		if t.FunctionalThresholdPower != nil {
+			zones.FunctionalThresholdPower = t.FunctionalThresholdPower
+		}
+	}
+	return zones
 }
 
 func (a Activity) SessionRecords(s Session) []Record {
@@ -275,23 +326,28 @@ type summaryNums struct {
 	avgSpeed, maxSpeed, enhAvgSpeed, enhMaxSpeed       uint8
 	avgHeartRate, maxHeartRate, avgCadence, maxCadence uint8
 	avgPower, maxPower, ascent, descent, calories      uint8
+	dynamics                                           [5]uint8
+	normalizedPower, balance                           uint8
 }
 
 func newSummary(m Message, n summaryNums) Summary {
 	s := Summary{
-		StartTime:    m.time(2),
-		AvgSpeed:     m.scaledFirst(n.enhAvgSpeed, n.avgSpeed),
-		MaxSpeed:     m.scaledFirst(n.enhMaxSpeed, n.maxSpeed),
-		Distance:     m.scaledFirst(9),
-		Calories:     uint16(m.uint(n.calories)),
-		AvgHeartRate: uint8(m.uint(n.avgHeartRate)),
-		MaxHeartRate: uint8(m.uint(n.maxHeartRate)),
-		AvgCadence:   uint8(m.uint(n.avgCadence)),
-		MaxCadence:   uint8(m.uint(n.maxCadence)),
-		AvgPower:     uint16(m.uint(n.avgPower)),
-		MaxPower:     uint16(m.uint(n.maxPower)),
-		TotalAscent:  uint16(m.uint(n.ascent)),
-		TotalDescent: uint16(m.uint(n.descent)),
+		StartTime:       m.time(2),
+		AvgSpeed:        m.scaledFirst(n.enhAvgSpeed, n.avgSpeed),
+		MaxSpeed:        m.scaledFirst(n.enhMaxSpeed, n.maxSpeed),
+		Distance:        m.scaledFirst(9),
+		Calories:        uint16(m.uint(n.calories)),
+		AvgHeartRate:    uint8(m.uint(n.avgHeartRate)),
+		MaxHeartRate:    uint8(m.uint(n.maxHeartRate)),
+		AvgCadence:      uint8(m.uint(n.avgCadence)),
+		MaxCadence:      uint8(m.uint(n.maxCadence)),
+		AvgPower:        uint16(m.uint(n.avgPower)),
+		MaxPower:        uint16(m.uint(n.maxPower)),
+		TotalAscent:     uint16(m.uint(n.ascent)),
+		TotalDescent:    uint16(m.uint(n.descent)),
+		Dynamics:        runningDynamics(m, n.dynamics),
+		NormalizedPower: m.optionalScaled(n.normalizedPower),
+		LeftBalance:     leftBalance(m, n.balance, 0x8000, 100),
 	}
 	if v, ok := m.scaled(7); ok {
 		s.ElapsedTime = seconds(v)
@@ -307,6 +363,7 @@ func newRecord(m Message) Record {
 	if !hasAlt {
 		_, hasAlt = m.scaled(2)
 	}
+	_, hasPower := m.Field(7)
 	r := Record{
 		Timestamp:   m.time(253),
 		HasAltitude: hasAlt,
@@ -316,6 +373,9 @@ func newRecord(m Message) Record {
 		HeartRate:   uint8(m.uint(3)),
 		Cadence:     uint8(m.uint(4)),
 		Power:       uint16(m.uint(7)),
+		HasPower:    hasPower,
+		LeftBalance: leftBalance(m, 30, 0x80, 1),
+		Dynamics:    runningDynamics(m, [5]uint8{39, 41, 83, 84, 85}),
 	}
 	if t, ok := m.sint(13); ok {
 		r.Temperature = int8(t)
@@ -328,6 +388,29 @@ func newRecord(m Message) Record {
 		r.Longitude = semicircles(long)
 	}
 	return r
+}
+
+func runningDynamics(m Message, nums [5]uint8) RunningDynamics {
+	return RunningDynamics{
+		VerticalOscillation:  m.optionalScaled(nums[0]),
+		GroundContactTime:    m.optionalScaled(nums[1]),
+		VerticalRatio:        m.optionalScaled(nums[2]),
+		GroundContactBalance: m.optionalScaled(nums[3]),
+		StepLength:           m.optionalScaled(nums[4]),
+	}
+}
+
+func leftBalance(m Message, num uint8, rightFlag uint64, scale float64) *float64 {
+	f, ok := m.Field(num)
+	raw, valid := f.Value.(uint64)
+	pct := float64(raw&(rightFlag-1)) / scale
+	if !ok || !valid || pct > 100 {
+		return nil
+	}
+	if raw&rightFlag != 0 {
+		pct = 100 - pct
+	}
+	return &pct
 }
 
 func seconds(v float64) time.Duration {

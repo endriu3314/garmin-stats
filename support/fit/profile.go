@@ -58,6 +58,11 @@ func (s Sport) String() string {
 type SwimStroke uint8
 
 const (
+	SubSportLapSwimming = 17
+	SubSportOpenWater   = 18
+)
+
+const (
 	StrokeFreestyle    SwimStroke = 0
 	StrokeBackstroke   SwimStroke = 1
 	StrokeBreaststroke SwimStroke = 2
@@ -96,14 +101,18 @@ var fieldScales = map[uint16]map[uint8]scaleOffset{
 	18: {
 		7: {1000, 0}, 8: {1000, 0}, 9: {100, 0},
 		14: {1000, 0}, 15: {1000, 0}, 44: {100, 0}, 124: {1000, 0}, 125: {1000, 0},
+		35: {10, 0}, 36: {1000, 0}, 89: {10, 0}, 91: {10, 0},
+		132: {100, 0}, 133: {100, 0}, 134: {10, 0},
 	},
 	19: {
 		7: {1000, 0}, 8: {1000, 0}, 9: {100, 0},
 		13: {1000, 0}, 14: {1000, 0}, 110: {1000, 0}, 111: {1000, 0},
+		77: {10, 0}, 79: {10, 0}, 118: {100, 0}, 119: {100, 0}, 120: {10, 0},
 	},
 	20: {
 		2: {5, 500}, 5: {100, 0}, 6: {1000, 0},
 		73: {1000, 0}, 78: {5, 500},
+		39: {10, 0}, 41: {10, 0}, 83: {100, 0}, 84: {100, 0}, 85: {10, 0},
 	},
 	101: {
 		3: {1000, 0}, 4: {1000, 0}, 6: {1000, 0},
@@ -132,6 +141,13 @@ func (m Message) scaledFirst(nums ...uint8) float64 {
 		}
 	}
 	return 0
+}
+
+func (m Message) optionalScaled(num uint8) *float64 {
+	if v, ok := m.scaled(num); ok {
+		return &v
+	}
+	return nil
 }
 
 func numeric(v any) (float64, bool) {

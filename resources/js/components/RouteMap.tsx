@@ -63,9 +63,9 @@ function scale(gradient: RouteGradient) {
 }
 
 function formatValue(v: number, unit: string): string {
-    if (unit === '/km') {
+    if (unit === '/km' || unit === '/100m') {
         const s = Math.round(v);
-        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} /km`;
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} ${unit}`;
     }
     if (unit === 'km/h') return `${v.toFixed(1)} ${unit}`;
     return `${Math.round(v)} ${unit}`;

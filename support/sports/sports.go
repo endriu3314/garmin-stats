@@ -214,6 +214,13 @@ func For(s fit.Sport) Definition {
 	}
 }
 
+func ForSession(a fit.Activity, s fit.Session) Definition {
+	if IsOpenWater(a, s) {
+		return openWater
+	}
+	return For(s.Sport)
+}
+
 func (d Definition) Lookup(key string) (Metric, bool) {
 	for _, m := range d.Summary {
 		if m.Key == key {
@@ -227,6 +234,12 @@ var swimming = Definition{
 	Summary: []Metric{metricDuration, metricElapsed, metricDistanceM, metricPace100m, metricSwolf, metricPoolLength, metricAvgHR, metricMaxHR, metricCalories},
 	Laps:    []Metric{metricStart, metricDuration, metricDistanceM, metricPace100m, metricSwolf, metricAvgHR, metricMaxHR},
 	Lengths: []Metric{metricStroke, metricDuration, metricPace100m, metricStrokes, metricSwolf, metricStrokeRate},
+}
+
+var openWater = Definition{
+	Summary:   []Metric{metricDuration, metricElapsed, metricAvgHR, metricMaxHR, metricCalories},
+	Laps:      []Metric{metricStart, metricDuration, metricDistanceM, metricPace100m, metricAvgHR, metricMaxHR},
+	Gradients: []Gradient{gradientPace100m, gradientHeartRate, gradientStrokeRate},
 }
 
 var cycling = Definition{
@@ -268,6 +281,15 @@ var (
 		}
 		return 1000 / r.Speed, true
 	})
+	gradientPace100m = gradient("pace", "Pace", "/100m", true, func(r fit.Record) (float64, bool) {
+		if r.Speed <= 0 {
+			return 0, false
+		}
+		return 100 / r.Speed, true
+	})
+	gradientStrokeRate = gradient("cadence", "Stroke rate", "spm", false, func(r fit.Record) (float64, bool) {
+		return float64(r.Cadence), r.Cadence > 0
+	})
 	gradientHeartRate = gradient("heartRate", "Heart rate", "bpm", false, func(r fit.Record) (float64, bool) {
 		return float64(r.HeartRate), r.HeartRate > 0
 	})
@@ -281,7 +303,7 @@ var (
 		return 2 * float64(r.Cadence), r.Cadence > 0
 	})
 	gradientPower = gradient("power", "Power", "W", false, func(r fit.Record) (float64, bool) {
-		return float64(r.Power), r.Power > 0
+		return float64(r.Power), r.HasPower || r.Power > 0
 	})
 )
 
@@ -300,7 +322,7 @@ type Route struct {
 
 func BuildRoute(a fit.Activity, s fit.Session) Route {
 	route := Route{Points: make([][2]float64, 0), Gradients: make([]RouteGradient, 0)}
-	d := For(s.Sport)
+	d := ForSession(a, s)
 	if !d.HasMap() {
 		return route
 	}
