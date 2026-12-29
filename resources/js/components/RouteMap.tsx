@@ -35,6 +35,24 @@ const TILE_FILTER = {
 };
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
+export function addRouteTiles(L: typeof Leaflet, map: Map) {
+    const scheme = window.matchMedia(DARK_QUERY);
+    const tilePane = map.getPane('tilePane');
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        maxZoom: 19,
+    }).addTo(map);
+
+    const onSchemeChange = () => {
+        const dark = scheme.matches;
+        if (tilePane) tilePane.style.filter = dark ? TILE_FILTER.dark : TILE_FILTER.light;
+        map.getContainer().style.background = dark ? '#262626' : '#f2f2f0';
+    };
+    onSchemeChange();
+    scheme.addEventListener('change', onSchemeChange);
+    return () => scheme.removeEventListener('change', onSchemeChange);
+}
+
 // blue -> cyan -> green -> yellow -> red
 const STOPS: [number, [number, number, number]][] = [
     [0, [37, 99, 235]],
@@ -153,43 +171,32 @@ export default function RouteMap({ route, hoveredTime, focusInterval, onClearFoc
     useEffect(() => {
         if (!ref.current || route.points.length < 2) return;
         let cancelled = false;
-        let mapToRemove: Map | undefined;
-        const scheme = window.matchMedia(DARK_QUERY);
-        let onSchemeChange: (() => void) | undefined;
+        let map: Map | undefined;
+        let removeTileListener: (() => void) | undefined;
 
         void import('leaflet').then((L) => {
             if (cancelled || !ref.current) return;
-            const map = L.map(ref.current, { preferCanvas: true });
-            mapToRemove = map;
-            const container = map.getContainer();
-            const tilePane = map.getPane('tilePane');
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-                maxZoom: 19,
-            }).addTo(map);
-            onSchemeChange = () => {
-                const dark = scheme.matches;
-                if (tilePane) tilePane.style.filter = dark ? TILE_FILTER.dark : TILE_FILTER.light;
-                container.style.background = dark ? '#262626' : '#f2f2f0';
-            };
-            onSchemeChange();
-            scheme.addEventListener('change', onSchemeChange);
+            const instance = L.map(ref.current, { preferCanvas: true });
+            map = instance;
+            removeTileListener = addRouteTiles(L, instance);
             let fittedPoints: Route['points'] | undefined;
             const fitPoints = (points: Route['points']) => {
                 if (points.length === 0 || points === fittedPoints) return;
                 if (points.length === 1) {
-                    map.setView(points[0], map.getMaxZoom());
+                    instance.setView(points[0], instance.getMaxZoom());
                 } else {
-                    map.fitBounds(L.latLngBounds(points), { padding: [24, 24] });
+                    instance.fitBounds(L.latLngBounds(points), { padding: [24, 24] });
                 }
                 fittedPoints = points;
             };
             fitPoints(route.points);
-            const layer = L.layerGroup().addTo(map);
+            const layer = L.layerGroup().addTo(instance);
             const opts = { radius: 6, color: '#ffffff', weight: 2, fillOpacity: 1 };
             const markers = [
-                L.circleMarker(route.points[0], { ...opts, fillColor: '#22c55e' }).addTo(map),
-                L.circleMarker(route.points[route.points.length - 1], { ...opts, fillColor: '#ef4444' }).addTo(map),
+                L.circleMarker(route.points[0], { ...opts, fillColor: '#22c55e' }).addTo(instance),
+                L.circleMarker(route.points[route.points.length - 1], { ...opts, fillColor: '#ef4444' }).addTo(
+                    instance,
+                ),
             ];
             const hoverMarker = L.circleMarker(route.points[0], {
                 ...opts,
@@ -197,14 +204,14 @@ export default function RouteMap({ route, hoveredTime, focusInterval, onClearFoc
                 fillColor: '#2563eb',
                 interactive: false,
             });
-            setCtx({ L, map, layer, markers, hoverMarker, fitPoints });
+            setCtx({ L, map: instance, layer, markers, hoverMarker, fitPoints });
         });
 
         return () => {
             cancelled = true;
-            if (onSchemeChange) scheme.removeEventListener('change', onSchemeChange);
+            removeTileListener?.();
             setCtx(null);
-            mapToRemove?.remove();
+            map?.remove();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);

@@ -1,4 +1,4 @@
-import ActivityCharts, { type Series } from '../../components/ActivityCharts';
+import ActivityCharts from '../../components/ActivityCharts';
 import RouteMap from '../../components/RouteMap';
 import {
     hasSwimHeartRate,
@@ -6,81 +6,15 @@ import {
     SwimLengthsChart,
     SwimStrokeBreakdown,
     SwimTimeline,
-    type Swim,
 } from '../../components/SwimCharts';
 import { Head, Link } from '@inertiajs/react';
 import { Fragment, useState } from 'react';
-
-interface MetricValue {
-    key: string;
-    label: string;
-    value: string;
-}
-
-interface LapColumn {
-    key: string;
-    label: string;
-}
-
-interface HeartRateZone {
-    zone: number;
-    range: string;
-    time: string;
-    percent: number;
-}
-
-interface Session {
-    sport: string;
-    subSport: string;
-    start: string;
-    metrics: MetricValue[];
-    heartRateZones: HeartRateZone[];
-    heartRateZonesSource: string;
-    lapColumns: LapColumn[];
-    laps: string[][];
-    lapIntervals: { start: number; end: number }[];
-    lengthColumns: LapColumn[];
-    lapLengths: string[][][];
-    route: {
-        points: [number, number][];
-        time: number[];
-        gradients: RouteGradient[];
-    };
-    swim: Swim;
-    series: Series;
-}
-
-interface RouteGradient {
-    key: string;
-    label: string;
-    unit: string;
-    invert: boolean;
-    values: (number | null)[];
-}
-
-interface FileMetadata {
-    manufacturer?: string;
-    productName?: string;
-    productId?: number;
-    serialNumber?: number;
-    createdAt?: string;
-    fileType?: string;
-}
+import { sportBadge } from '../../components/activityStyles';
+import type { ActivityDetail, ActivitySession, FileMetadata } from '../../types/activities';
 
 interface Props {
-    activity: {
-        id: string;
-        sessions: Session[];
-        fileMetadata?: FileMetadata;
-    };
+    activity: ActivityDetail;
 }
-
-const sportBadge: Record<string, string> = {
-    cycling: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
-    swimming: 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300',
-    walking: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-    running: 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300',
-};
 
 const zoneColors = [
     'bg-zinc-300 dark:bg-zinc-600',
@@ -170,13 +104,9 @@ export default function Show({ activity }: Props) {
     };
     const numeric = 'px-4 py-2.5 text-right tabular-nums whitespace-nowrap';
 
-    const sportLabel = (s: Session) => (
+    const sportLabel = (s: ActivitySession) => (
         <span className="inline-flex flex-wrap items-center gap-2">
-            <span
-                className={`rounded-full px-3 py-1 text-sm font-medium ${sportBadge[s.sport] ?? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-500/15 dark:text-zinc-300'}`}
-            >
-                {s.sport}
-            </span>
+            <span className={`rounded-full px-3 py-1 text-sm font-medium ${sportBadge(s.sport)}`}>{s.sport}</span>
             {s.subSport && <span className="text-sm text-[#706f6c] dark:text-[#A1A09A]">{s.subSport}</span>}
         </span>
     );
@@ -191,13 +121,19 @@ export default function Show({ activity }: Props) {
                         &larr; All activities
                     </Link>
 
-                    <div className="mt-4 flex items-center gap-3">
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
                         {first && sportLabel(first)}
                         <h1 className="text-2xl font-medium">{first ? first.start : activity.id}</h1>
+                        <Link
+                            href={`/activities/compare?${new URLSearchParams({ a: activity.id })}`}
+                            className="ml-auto rounded-md border border-[#e3e3e0] bg-white px-3 py-1.5 text-sm font-medium hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:bg-[#161615] dark:hover:bg-[#232322]"
+                        >
+                            Compare
+                        </Link>
                         <button
                             type="button"
                             onClick={copy}
-                            className="ml-auto rounded-md border border-[#e3e3e0] bg-white px-3 py-1.5 text-sm font-medium hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:bg-[#161615] dark:hover:bg-[#232322]"
+                            className="rounded-md border border-[#e3e3e0] bg-white px-3 py-1.5 text-sm font-medium hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:bg-[#161615] dark:hover:bg-[#232322]"
                         >
                             {copied ? 'Copied!' : 'Copy for Claude'}
                         </button>
