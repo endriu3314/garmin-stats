@@ -13,6 +13,7 @@ import {
     XAxis,
     YAxis,
 } from 'recharts';
+import { card, formatClock, formatPace, muted, tick, tip } from './charts';
 
 export interface SwimLength {
     index: number;
@@ -74,21 +75,6 @@ function strokeLabel(stroke: string): string {
     return stroke === '' ? 'unknown' : stroke;
 }
 
-function formatPace(seconds: number): string {
-    const t = Math.round(seconds);
-    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
-}
-
-function formatClock(seconds: number): string {
-    const t = Math.round(seconds);
-    const h = Math.floor(t / 3600);
-    const m = Math.floor((t % 3600) / 60);
-    const s = t % 60;
-    return h > 0
-        ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-        : `${m}:${String(s).padStart(2, '0')}`;
-}
-
 function sessionEnd(swim: Swim): number {
     return Math.max(0, ...swim.intervals.map((i) => i.start + i.duration), ...swim.heartRate.map((p) => p.t));
 }
@@ -96,12 +82,6 @@ function sessionEnd(swim: Swim): number {
 function intervalStrokes(swim: Swim): string[] {
     return [...new Set(swim.intervals.filter((i) => !i.rest).map((i) => i.stroke))];
 }
-
-const card = 'grow rounded-lg border border-[#e3e3e0] bg-white px-4 py-4 dark:border-[#3E3E3A] dark:bg-[#161615]';
-const tip =
-    'rounded-md border border-[#e3e3e0] bg-white px-3 py-2 text-xs shadow-lg dark:border-[#3E3E3A] dark:bg-[#1a1a19]';
-const muted = 'text-[#706f6c] dark:text-[#A1A09A]';
-const tick = { fill: 'currentColor', fontSize: 12 };
 
 interface TipProps {
     active?: boolean;

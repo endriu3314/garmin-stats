@@ -87,6 +87,15 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.route.gradients.4.key", "power").
 		AssertPropMissing("activity.sessions.0.route.gradients.5").
 		AssertProp("activity.sessions.0.route.gradients.0.values.0", 10.8).
+		AssertProp("activity.sessions.0.series.time.0", 0.0).
+		AssertProp("activity.sessions.0.series.distance.0", 0.1).
+		AssertProp("activity.sessions.0.series.channels.0.key", "speed").
+		AssertProp("activity.sessions.0.series.channels.1.key", "heartRate").
+		AssertProp("activity.sessions.0.series.channels.2.key", "elevation").
+		AssertProp("activity.sessions.0.series.channels.3.key", "cadence").
+		AssertProp("activity.sessions.0.series.channels.4.key", "power").
+		AssertPropMissing("activity.sessions.0.series.channels.5").
+		AssertProp("activity.sessions.0.series.channels.0.values.0", 10.8).
 		AssertProp("activity.sessions.0.swim.lengths", []string{}).
 		AssertProp("activity.sessions.0.swim.intervals", []string{}).
 		AssertProp("activity.sessions.0.swim.strokes", []string{}).
@@ -115,6 +124,9 @@ func TestActivityShow(t *testing.T) {
 		AssertPropMissing("activity.sessions.0.lapLengths.0.4").
 		AssertProp("activity.sessions.0.route.points", []string{}).
 		AssertProp("activity.sessions.0.route.gradients", []string{}).
+		AssertProp("activity.sessions.0.series.time", []string{}).
+		AssertProp("activity.sessions.0.series.distance", []string{}).
+		AssertProp("activity.sessions.0.series.channels", []string{}).
 		AssertProp("activity.sessions.0.swim.lengths.0.index", 1).
 		AssertProp("activity.sessions.0.swim.lengths.0.lap", 1).
 		AssertProp("activity.sessions.0.swim.lengths.0.start", 0.0).

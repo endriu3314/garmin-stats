@@ -290,7 +290,7 @@ type RouteGradient struct {
 	Label  string     `json:"label"`
 	Unit   string     `json:"unit"`
 	Invert bool       `json:"invert"`
-	Values []*float64 `json:"values"` // parallel to Points; null where the record lacks the value
+	Values []*float64 `json:"values"` // parallel to the owning Points/Time; null where the record lacks the value
 }
 
 type Route struct {

@@ -1,3 +1,4 @@
+import ActivityCharts, { type Series } from '../../components/ActivityCharts';
 import RouteMap from '../../components/RouteMap';
 import {
     SwimHeartRateChart,
@@ -42,6 +43,7 @@ interface Session {
         gradients: RouteGradient[];
     };
     swim: Swim;
+    series: Series;
 }
 
 interface RouteGradient {
@@ -203,6 +205,12 @@ export default function Show({ activity }: Props) {
                                         <div className="relative z-0 isolate mt-3 overflow-hidden rounded-lg border border-[#e3e3e0] dark:border-[#3E3E3A]">
                                             <RouteMap key={`${activity.id}-${i}`} route={s.route} />
                                         </div>
+                                    </div>
+                                )}
+
+                                {s.series.channels.length > 0 && (
+                                    <div className="mt-6">
+                                        <ActivityCharts series={s.series} />
                                     </div>
                                 )}
 
