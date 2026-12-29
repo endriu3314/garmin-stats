@@ -260,7 +260,7 @@ func gradient(key, label, unit string, invert bool, value func(fit.Record) (floa
 
 var (
 	gradientSpeedKmh = gradient("speed", "Speed", "km/h", false, func(r fit.Record) (float64, bool) {
-		return r.Speed * 3.6, true
+		return r.Speed * 3.6, r.HasSpeed || r.Speed > 0
 	})
 	gradientPaceKm = gradient("pace", "Pace", "/km", true, func(r fit.Record) (float64, bool) {
 		if r.Speed < 0.5 {
