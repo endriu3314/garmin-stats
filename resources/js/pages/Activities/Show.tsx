@@ -30,6 +30,7 @@ interface HeartRateZone {
 
 interface Session {
     sport: string;
+    subSport: string;
     start: string;
     metrics: MetricValue[];
     heartRateZones: HeartRateZone[];
@@ -54,10 +55,20 @@ interface RouteGradient {
     values: (number | null)[];
 }
 
+interface FileMetadata {
+    manufacturer?: string;
+    productName?: string;
+    productId?: number;
+    serialNumber?: number;
+    createdAt?: string;
+    fileType?: string;
+}
+
 interface Props {
     activity: {
         id: string;
         sessions: Session[];
+        fileMetadata?: FileMetadata;
     };
 }
 
@@ -77,10 +88,29 @@ const zoneColors = [
     'bg-red-400 dark:bg-red-500',
 ];
 
+function fileMetadataFields(metadata?: FileMetadata) {
+    if (!metadata) return [];
+    return [
+        { label: 'Manufacturer', value: metadata.manufacturer },
+        { label: 'Product', value: metadata.productName },
+        { label: 'Product ID', value: metadata.productId },
+        { label: 'Serial number', value: metadata.serialNumber },
+        { label: 'File created', value: metadata.createdAt },
+        { label: 'File type', value: metadata.fileType },
+    ].filter(({ value }) => value !== undefined);
+}
+
 function toMarkdown(activity: Props['activity']): string {
     const lines = [`Below is a Garmin activity (${activity.id}) exported from my FIT file. Please analyze it.`, ''];
+    const metadata = fileMetadataFields(activity.fileMetadata);
+    if (metadata.length > 0) {
+        lines.push('## Device / FIT file', '');
+        for (const { label, value } of metadata) lines.push(`- ${label}: ${value}`);
+        lines.push('');
+    }
     for (const s of activity.sessions) {
-        lines.push(`## ${s.sport} — ${s.start} (UTC)`, '');
+        const sport = s.subSport ? `${s.sport} (${s.subSport})` : s.sport;
+        lines.push(`## ${sport} — ${s.start} (UTC)`, '');
         for (const m of s.metrics) lines.push(`- ${m.label}: ${m.value}`);
         if (s.heartRateZones.length > 0) {
             lines.push('', '### Heart rate zones', '');
@@ -111,6 +141,7 @@ function toMarkdown(activity: Props['activity']): string {
 
 export default function Show({ activity }: Props) {
     const first = activity.sessions[0];
+    const metadata = fileMetadataFields(activity.fileMetadata);
     const [copied, setCopied] = useState(false);
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -132,8 +163,16 @@ export default function Show({ activity }: Props) {
     };
     const numeric = 'px-4 py-2.5 text-right tabular-nums whitespace-nowrap';
 
-    const badge = (sport: string) =>
-        `inline-block rounded-full px-3 py-1 text-sm font-medium ${sportBadge[sport] ?? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-500/15 dark:text-zinc-300'}`;
+    const sportLabel = (s: Session) => (
+        <span className="inline-flex flex-wrap items-center gap-2">
+            <span
+                className={`rounded-full px-3 py-1 text-sm font-medium ${sportBadge[s.sport] ?? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-500/15 dark:text-zinc-300'}`}
+            >
+                {s.sport}
+            </span>
+            {s.subSport && <span className="text-sm text-[#706f6c] dark:text-[#A1A09A]">{s.subSport}</span>}
+        </span>
+    );
 
     return (
         <>
@@ -146,7 +185,7 @@ export default function Show({ activity }: Props) {
                     </Link>
 
                     <div className="mt-4 flex items-center gap-3">
-                        {first && <span className={badge(first.sport)}>{first.sport}</span>}
+                        {first && sportLabel(first)}
                         <h1 className="text-2xl font-medium">{first ? first.start : activity.id}</h1>
                         <button
                             type="button"
@@ -157,6 +196,19 @@ export default function Show({ activity }: Props) {
                         </button>
                     </div>
                     <p className="mt-1 font-mono text-xs text-[#706f6c] dark:text-[#A1A09A]">{activity.id}</p>
+                    {metadata.length > 0 && (
+                        <dl
+                            aria-label="Device and FIT file metadata"
+                            className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#706f6c] dark:text-[#A1A09A]"
+                        >
+                            {metadata.map(({ label, value }) => (
+                                <div key={label} className="flex gap-1">
+                                    <dt className="font-medium">{label}:</dt>
+                                    <dd>{value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    )}
 
                     {activity.sessions.map((s, i) => {
                         const hasSwim = s.swim.lengths.length > 0;
@@ -166,7 +218,7 @@ export default function Show({ activity }: Props) {
                             <section key={i} className="mt-6">
                                 {activity.sessions.length > 1 && (
                                     <h2 className="mb-3 flex items-center gap-3 text-lg font-medium">
-                                        <span className={badge(s.sport)}>{s.sport}</span>
+                                        {sportLabel(s)}
                                         {s.start}
                                     </h2>
                                 )}

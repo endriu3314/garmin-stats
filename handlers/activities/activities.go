@@ -53,6 +53,7 @@ type hrZone struct {
 
 type session struct {
 	Sport                string         `json:"sport"`
+	SubSport             string         `json:"subSport"`
 	Start                string         `json:"start"`
 	Metrics              []sports.Value `json:"metrics"`
 	HeartRateZones       []hrZone       `json:"heartRateZones"`
@@ -66,9 +67,19 @@ type session struct {
 	Series               sports.Series  `json:"series"`
 }
 
+type fileMetadata struct {
+	Manufacturer string `json:"manufacturer,omitempty"`
+	ProductName  string `json:"productName,omitempty"`
+	ProductID    uint16 `json:"productId,omitzero"`
+	SerialNumber uint32 `json:"serialNumber,omitzero"`
+	CreatedAt    string `json:"createdAt,omitempty"`
+	FileType     string `json:"fileType,omitempty"`
+}
+
 type detail struct {
-	ID       string    `json:"id"`
-	Sessions []session `json:"sessions"`
+	ID           string        `json:"id"`
+	Sessions     []session     `json:"sessions"`
+	FileMetadata *fileMetadata `json:"fileMetadata,omitempty"`
 }
 
 func Index(r *web.Request) *web.Response {
@@ -177,9 +188,10 @@ func Show(r *web.Request) *web.Response {
 		seg := sports.SessionSegment(a, s)
 		d := sports.For(s.Sport)
 		sv := session{
-			Sport:   s.Sport.String(),
-			Start:   s.StartTime.UTC().Format("2006-01-02 15:04"),
-			Metrics: sports.Values(d.Summary, seg),
+			Sport:    s.Sport.String(),
+			SubSport: s.SubSport.String(),
+			Start:    s.StartTime.UTC().Format("2006-01-02 15:04"),
+			Metrics:  sports.Values(d.Summary, seg),
 		}
 		var fallback []uint8
 		var fallbackID string
@@ -203,9 +215,12 @@ func Show(r *web.Request) *web.Response {
 				sv.HeartRateZonesSource = fmt.Sprintf("Calculated from heart-rate samples using zones from %s", fallbackID)
 			}
 		}
+		lapSegs := sports.LapSegments(a, s)
+		if s.Sport == fit.SportRunning && !slices.ContainsFunc(lapSegs, func(l sports.Segment) bool { return l.HasAvgPower }) {
+			d.Laps = slices.DeleteFunc(slices.Clone(d.Laps), func(m sports.Metric) bool { return m.Key == "power" })
+		}
 		sv.LapColumns = columns(d.Laps)
 		sv.LengthColumns = columns(d.Lengths)
-		lapSegs := sports.LapSegments(a, s)
 		sv.Laps = rows(d.Laps, lapSegs)
 		sv.LapLengths = make([][][]string, len(lapSegs))
 		for j, ls := range lapSegs {
@@ -218,6 +233,25 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("Activities/Show", inertia.Props{
-		"activity": detail{ID: id, Sessions: sessions},
+		"activity": detail{ID: id, Sessions: sessions, FileMetadata: metadata(a.FileID)},
 	})
+}
+
+func metadata(id fit.FileID) *fileMetadata {
+	m := fileMetadata{
+		Manufacturer: fit.ManufacturerName(id.Manufacturer),
+		ProductName:  id.ProductName,
+		SerialNumber: id.SerialNumber,
+		FileType:     fit.FileTypeName(id.Type),
+	}
+	if m.ProductName == "" {
+		m.ProductID = id.Product
+	}
+	if !id.TimeCreated.IsZero() {
+		m.CreatedAt = id.TimeCreated.UTC().Format(time.RFC3339)
+	}
+	if m == (fileMetadata{}) {
+		return nil
+	}
+	return &m
 }

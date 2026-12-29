@@ -86,7 +86,7 @@ func TestNewActivity(t *testing.T) {
 	if r.Speed != 3.05 {
 		t.Errorf("speed = %v, want 3.05 (enhanced preferred)", r.Speed)
 	}
-	if r.Distance != 500 || r.HeartRate != 130 || r.Power != 250 || r.Temperature != 21 {
+	if r.Distance != 500 || r.HeartRate != 130 || r.Power != 250 || r.Temperature != 21 || !r.HasTemperature {
 		t.Errorf("record = %+v", r)
 	}
 }
@@ -186,6 +186,18 @@ func TestSportString(t *testing.T) {
 	for _, tt := range tests {
 		if got := tt.sport.String(); got != tt.want {
 			t.Errorf("Sport(%d).String() = %q, want %q", tt.sport, got, tt.want)
+		}
+	}
+}
+
+func TestSubSportString(t *testing.T) {
+	for id, want := range map[fit.SubSport]string{
+		0: "", 1: "treadmill", 3: "trail", 6: "indoor cycling", 7: "road",
+		17: "lap swimming", 18: "open water", 46: "gravel cycling", 58: "virtual activity",
+		230: "sub_sport_230",
+	} {
+		if got := id.String(); got != want {
+			t.Errorf("SubSport(%d).String() = %q, want %q", id, got, want)
 		}
 	}
 }

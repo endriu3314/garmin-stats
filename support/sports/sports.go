@@ -13,6 +13,7 @@ type Segment struct {
 	Sport fit.Sport
 	fit.Summary
 	Lengths    []fit.Length
+	Records    []fit.Record
 	PoolLength float64
 }
 
@@ -21,6 +22,7 @@ func SessionSegment(a fit.Activity, s fit.Session) Segment {
 		Sport:      s.Sport,
 		Summary:    s.Summary,
 		Lengths:    a.SessionLengths(s),
+		Records:    a.SessionRecords(s),
 		PoolLength: s.PoolLength,
 	}
 }
@@ -176,10 +178,24 @@ var (
 		return fmt.Sprintf("%d spm", 2*int(s.MaxCadence)), s.MaxCadence > 0
 	})
 	metricAvgPower = metric("power", "Avg power", func(s Segment) (string, bool) {
-		return fmt.Sprintf("%d W", s.AvgPower), s.AvgPower > 0
+		return fmt.Sprintf("%d W", s.AvgPower), s.HasAvgPower
 	})
 	metricMaxPower = metric("maxPower", "Max power", func(s Segment) (string, bool) {
-		return fmt.Sprintf("%d W", s.MaxPower), s.MaxPower > 0
+		return fmt.Sprintf("%d W", s.MaxPower), s.HasMaxPower
+	})
+	metricAvgTemp = metric("avgTemperature", "Avg temp", func(s Segment) (string, bool) {
+		var sum float64
+		var count int
+		for _, r := range s.Records {
+			if r.HasTemperature {
+				sum += float64(r.Temperature)
+				count++
+			}
+		}
+		if count == 0 {
+			return "", false
+		}
+		return fmt.Sprintf("%.1f °C", sum/float64(count)), true
 	})
 )
 
@@ -224,27 +240,31 @@ func (d Definition) Lookup(key string) (Metric, bool) {
 }
 
 var swimming = Definition{
-	Summary: []Metric{metricDuration, metricElapsed, metricDistanceM, metricPace100m, metricSwolf, metricPoolLength, metricAvgHR, metricMaxHR, metricCalories},
+	Summary: []Metric{metricDuration, metricElapsed, metricDistanceM, metricPace100m, metricSwolf, metricPoolLength, metricAvgHR, metricMaxHR, metricCalories, metricAvgTemp},
 	Laps:    []Metric{metricStart, metricDuration, metricDistanceM, metricPace100m, metricSwolf, metricAvgHR, metricMaxHR},
 	Lengths: []Metric{metricStroke, metricDuration, metricPace100m, metricStrokes, metricSwolf, metricStrokeRate},
 }
 
 var cycling = Definition{
-	Summary:   []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricMaxSpeedKmh, metricCadenceRpm, metricMaxCadenceRpm, metricAvgPower, metricMaxPower, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories},
+	Summary:   []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricMaxSpeedKmh, metricCadenceRpm, metricMaxCadenceRpm, metricAvgPower, metricMaxPower, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories, metricAvgTemp},
 	Laps:      []Metric{metricStart, metricDuration, metricDistanceKm, metricSpeedKmh, metricCadenceRpm, metricAvgPower, metricAvgHR, metricMaxHR},
-	Gradients: []Gradient{gradientSpeedKmh, gradientHeartRate, gradientElevation, gradientCadenceRpm, gradientPower},
+	Gradients: []Gradient{gradientSpeedKmh, gradientHeartRate, gradientElevation, gradientCadenceRpm, gradientPower, gradientTemperature},
 }
 
 var walking = Definition{
-	Summary:   []Metric{metricDuration, metricElapsed, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricMaxCadenceSpm, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories},
+	Summary:   []Metric{metricDuration, metricElapsed, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricMaxCadenceSpm, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories, metricAvgTemp},
 	Laps:      []Metric{metricStart, metricDuration, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricAvgHR, metricMaxHR},
-	Gradients: []Gradient{gradientPaceKm, gradientHeartRate, gradientElevation, gradientCadenceSpm},
+	Gradients: []Gradient{gradientPaceKm, gradientHeartRate, gradientElevation, gradientCadenceSpm, gradientTemperature},
 }
 
-var running = walking
+var running = Definition{
+	Summary:   []Metric{metricDuration, metricElapsed, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricMaxCadenceSpm, metricAvgPower, metricMaxPower, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories, metricAvgTemp},
+	Laps:      []Metric{metricStart, metricDuration, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricAvgPower, metricAvgHR, metricMaxHR},
+	Gradients: []Gradient{gradientPaceKm, gradientHeartRate, gradientElevation, gradientCadenceSpm, gradientPower, gradientTemperature},
+}
 
 var generic = Definition{
-	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricAvgHR, metricMaxHR, metricCalories},
+	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricAvgHR, metricMaxHR, metricCalories, metricAvgTemp},
 	Laps:    []Metric{metricStart, metricDuration, metricDistanceKm, metricSpeedKmh, metricAvgHR, metricMaxHR},
 }
 
@@ -281,7 +301,10 @@ var (
 		return 2 * float64(r.Cadence), r.Cadence > 0
 	})
 	gradientPower = gradient("power", "Power", "W", false, func(r fit.Record) (float64, bool) {
-		return float64(r.Power), r.Power > 0
+		return float64(r.Power), r.HasPower
+	})
+	gradientTemperature = gradient("temperature", "Temperature", "°C", false, func(r fit.Record) (float64, bool) {
+		return float64(r.Temperature), r.HasTemperature
 	})
 )
 

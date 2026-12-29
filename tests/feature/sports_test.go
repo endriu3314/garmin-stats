@@ -179,13 +179,35 @@ func TestGradientDefinitions(t *testing.T) {
 		}
 		return out
 	}
-	if got := keys(sports.For(fit.SportCycling)); !slices.Equal(got, []string{"speed", "heartRate", "elevation", "cadence", "power"}) {
+	if got := keys(sports.For(fit.SportCycling)); !slices.Equal(got, []string{"speed", "heartRate", "elevation", "cadence", "power", "temperature"}) {
 		t.Errorf("cycling gradients = %v", got)
 	}
-	for _, sport := range []fit.Sport{fit.SportWalking, fit.SportRunning} {
-		if got := keys(sports.For(sport)); !slices.Equal(got, []string{"pace", "heartRate", "elevation", "cadence"}) {
-			t.Errorf("sport %v gradients = %v", sport, got)
-		}
+	if got := keys(sports.For(fit.SportWalking)); !slices.Equal(got, []string{"pace", "heartRate", "elevation", "cadence", "temperature"}) {
+		t.Errorf("walking gradients = %v", got)
+	}
+	if got := keys(sports.For(fit.SportRunning)); !slices.Equal(got, []string{"pace", "heartRate", "elevation", "cadence", "power", "temperature"}) {
+		t.Errorf("running gradients = %v", got)
+	}
+}
+
+func TestTemperatureSummary(t *testing.T) {
+	start := time.Unix(1700000000, 0)
+	for _, sport := range []fit.Sport{fit.SportRunning, fit.SportWalking, fit.SportCycling, fit.SportSwimming, 6} {
+		t.Run(sport.String(), func(t *testing.T) {
+			s := fit.Session{Sport: sport, Summary: fit.Summary{StartTime: start, ElapsedTime: time.Minute}}
+			d := sports.For(sport)
+			a := fit.Activity{Records: []fit.Record{
+				{Timestamp: start},
+				{Timestamp: start.Add(-time.Second), Temperature: 100, HasTemperature: true},
+				{Timestamp: start.Add(time.Minute), Temperature: 100, HasTemperature: true},
+			}}
+			vals := sports.Values(d.Summary, sports.SessionSegment(a, s))
+			if _, ok := metricValue(vals, "avgTemperature"); ok {
+				t.Error("average temperature should be omitted without in-session samples")
+			}
+			a.Records[0].HasTemperature = true
+			assertMetric(t, sports.Values(d.Summary, sports.SessionSegment(a, s)), "avgTemperature", "0.0 °C")
+		})
 	}
 }
 
@@ -281,7 +303,7 @@ func TestGenericDefinition(t *testing.T) {
 	for _, m := range sports.For(fit.Sport(6)).Summary {
 		keys = append(keys, m.Key)
 	}
-	want := []string{"duration", "elapsed", "distance", "pace", "avgHeartRate", "maxHeartRate", "calories"}
+	want := []string{"duration", "elapsed", "distance", "pace", "avgHeartRate", "maxHeartRate", "calories", "avgTemperature"}
 	if !slices.Equal(keys, want) {
 		t.Errorf("generic summary keys = %v, want %v", keys, want)
 	}

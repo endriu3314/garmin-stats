@@ -23,6 +23,7 @@ const COLORS: Record<string, string> = {
     elevation: '#a1a1aa',
     cadence: '#8b5cf6',
     power: '#f59e0b',
+    temperature: '#0d9488',
 };
 const AREA_CHANNELS = new Set(['elevation', 'heartRate']);
 
@@ -180,7 +181,7 @@ export default function ActivityCharts({ series }: { series: Series }) {
                                                 dataKey={c.key}
                                                 stroke={color}
                                                 strokeWidth={1.5}
-                                                dot={false}
+                                                dot={present.length === 1 ? { r: 2 } : false}
                                                 connectNulls
                                                 isAnimationActive={false}
                                             />
