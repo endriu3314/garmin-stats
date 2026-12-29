@@ -35,6 +35,7 @@ func (m Message) Name() string {
 type Sport uint8
 
 const (
+	SportRunning  Sport = 1
 	SportCycling  Sport = 2
 	SportSwimming Sport = 5
 	SportWalking  Sport = 11
@@ -42,6 +43,8 @@ const (
 
 func (s Sport) String() string {
 	switch s {
+	case SportRunning:
+		return "running"
 	case SportCycling:
 		return "cycling"
 	case SportSwimming:

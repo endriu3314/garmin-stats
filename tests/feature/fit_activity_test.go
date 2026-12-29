@@ -160,6 +160,7 @@ func TestSportString(t *testing.T) {
 		sport fit.Sport
 		want  string
 	}{
+		{fit.SportRunning, "running"},
 		{fit.SportCycling, "cycling"},
 		{fit.SportSwimming, "swimming"},
 		{fit.SportWalking, "walking"},

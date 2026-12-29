@@ -1,3 +1,4 @@
+import RouteMap from '../../components/RouteMap';
 import { Head, Link } from '@inertiajs/react';
 import { Fragment, useState } from 'react';
 
@@ -29,6 +30,7 @@ interface Session {
     laps: string[][];
     lengthColumns: LapColumn[];
     lapLengths: string[][][];
+    route: [number, number][];
 }
 
 interface Props {
@@ -42,6 +44,7 @@ const sportBadge: Record<string, string> = {
     cycling: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
     swimming: 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300',
     walking: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+    running: 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300',
 };
 
 const zoneColors = [
@@ -155,6 +158,15 @@ export default function Show({ activity }: Props) {
                                     </div>
                                 ))}
                             </div>
+
+                            {s.route.length > 1 && (
+                                <div className="mt-6">
+                                    <h3 className="text-lg font-medium">Map</h3>
+                                    <div className="relative z-0 isolate mt-3 overflow-hidden rounded-lg border border-[#e3e3e0] dark:border-[#3E3E3A]">
+                                        <RouteMap route={s.route} />
+                                    </div>
+                                </div>
+                            )}
 
                             {s.heartRateZones.length > 0 && (
                                 <div className="mt-6">

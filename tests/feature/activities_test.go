@@ -77,6 +77,9 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.laps.0.4", "85 rpm").
 		AssertProp("activity.sessions.0.lengthColumns", []string{}).
 		AssertProp("activity.sessions.0.lapLengths.0", []string{}).
+		AssertProp("activity.sessions.0.route.0", []float64{41.90952, -25.14571}).
+		AssertProp("activity.sessions.0.route.2", []float64{41.90953, -25.14573}).
+		AssertPropMissing("activity.sessions.0.route.3").
 		AssertPropMissing("activity.sessions.0.laps.1")
 
 	client.Get("/activities/swim").
@@ -99,7 +102,8 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.lapLengths.0.2.0", "Rest").
 		AssertProp("activity.sessions.0.lapLengths.0.3.0", "drill").
 		AssertProp("activity.sessions.0.lapLengths.1", []string{}).
-		AssertPropMissing("activity.sessions.0.lapLengths.0.4")
+		AssertPropMissing("activity.sessions.0.lapLengths.0.4").
+		AssertProp("activity.sessions.0.route", []string{})
 
 	client.Get("/activities/missing").AssertNotFound()
 	client.Get("/activities/..%2F.env").AssertNotFound()

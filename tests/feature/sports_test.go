@@ -150,6 +150,22 @@ func TestWalkingDefinition(t *testing.T) {
 	assertMetric(t, vals, "cadence", "86 spm")
 	assertMetric(t, vals, "maxCadence", "166 spm")
 	assertMetric(t, vals, "pace", "6:40 /km")
+	if !sports.For(fit.SportWalking).Map {
+		t.Error("walking should show a map")
+	}
+}
+
+func TestRunningDefinition(t *testing.T) {
+	vals := segValues(t, sportSession(1, 3000,
+		[][3]byte{{18, 1, 2}, {19, 1, 2}}, [][]byte{{80}, {90}}))
+	assertMetric(t, vals, "pace", "5:33 /km")
+	assertMetric(t, vals, "cadence", "160 spm")
+	if !sports.For(fit.SportRunning).Map {
+		t.Error("running should show a map")
+	}
+	if sports.For(fit.SportSwimming).Map {
+		t.Error("swimming should not show a map")
+	}
 }
 
 func TestGenericDefinition(t *testing.T) {

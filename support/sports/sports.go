@@ -191,6 +191,7 @@ type Definition struct {
 	Summary []Metric
 	Laps    []Metric
 	Lengths []Metric
+	Map     bool
 }
 
 func For(s fit.Sport) Definition {
@@ -199,6 +200,8 @@ func For(s fit.Sport) Definition {
 		return swimming
 	case fit.SportCycling:
 		return cycling
+	case fit.SportRunning:
+		return running
 	case fit.SportWalking:
 		return walking
 	default:
@@ -224,12 +227,16 @@ var swimming = Definition{
 var cycling = Definition{
 	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricMaxSpeedKmh, metricCadenceRpm, metricMaxCadenceRpm, metricAvgPower, metricMaxPower, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories},
 	Laps:    []Metric{metricStart, metricDuration, metricDistanceKm, metricSpeedKmh, metricCadenceRpm, metricAvgPower, metricAvgHR, metricMaxHR},
+	Map:     true,
 }
 
 var walking = Definition{
 	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricMaxCadenceSpm, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories},
 	Laps:    []Metric{metricStart, metricDuration, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricAvgHR, metricMaxHR},
+	Map:     true,
 }
+
+var running = walking
 
 var generic = Definition{
 	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricAvgHR, metricMaxHR, metricCalories},
