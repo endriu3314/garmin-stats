@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { card, formatClock, formatPace, muted, tick, tip } from './charts';
 
@@ -31,8 +31,11 @@ function percentile(sorted: number[], p: number): number {
     return sorted[i];
 }
 
-function presentValues(channel: SeriesChannel): number[] {
-    return channel.values.filter((v): v is number => v !== null).sort((a, b) => a - b);
+function presentValues(data: Point[], key: string): number[] {
+    return data
+        .map((p) => p[key])
+        .filter((v): v is number => v !== null)
+        .sort((a, b) => a - b);
 }
 
 // p1–p99 with a little padding, so a lone spike can't flatten the chart.
@@ -77,23 +80,56 @@ function ChannelTooltip({ channel, active, payload }: TipProps & { channel: Seri
     );
 }
 
-export default function ActivityCharts({ series }: { series: Series }) {
+interface Props {
+    series: Series;
+    onHoverTime?: (time: number | null) => void;
+    focusInterval?: { lap: number; start: number; end: number } | null;
+    onClearFocus?: () => void;
+}
+
+export default function ActivityCharts({ series, onHoverTime, focusInterval, onClearFocus }: Props) {
     const syncId = useId();
     const hasDistance = series.distance.length > 0 && series.distance[series.distance.length - 1] > 0;
     const [mode, setMode] = useState<'distance' | 'time'>(hasDistance ? 'distance' : 'time');
+    const { start, end } = focusInterval ?? {};
 
-    if (series.channels.length === 0 || series.time.length === 0) return null;
+    const allData = useMemo(
+        () =>
+            series.time.map((t, i) => {
+                const p: Point = { time: t, distance: series.distance[i] ?? null };
+                for (const c of series.channels) p[c.key] = c.values[i] ?? null;
+                return p;
+            }),
+        [series],
+    );
+    const focusedData = useMemo(
+        () => (start == null || end == null ? null : allData.filter((p) => p.time >= start && p.time <= end)),
+        [allData, start, end],
+    );
+    const data = focusedData?.length ? focusedData : allData;
+    const values = useMemo(() => series.channels.map((c) => presentValues(data, c.key)), [series.channels, data]);
 
-    const data: Point[] = series.time.map((t, i) => {
-        const p: Point = { time: t, distance: series.distance[i] ?? null };
-        for (const c of series.channels) p[c.key] = c.values[i] ?? null;
-        return p;
-    });
+    if (series.channels.length === 0 || data.length === 0) return null;
     const xTick = mode === 'distance' ? formatKm : formatClock;
 
     return (
         <div className="flex flex-col">
-            <h3 className="text-lg font-medium">Charts</h3>
+            <div className="flex flex-wrap items-center gap-3">
+                <h3 className="text-lg font-medium">Charts</h3>
+                {focusInterval && (
+                    <div className={`flex items-center gap-2 text-xs ${muted}`}>
+                        <span>
+                            Lap {focusInterval.lap}
+                            {focusedData?.length === 0 && ' · No chart samples'}
+                        </span>
+                        {onClearFocus && (
+                            <button type="button" onClick={onClearFocus} className="font-medium underline">
+                                Reset zoom
+                            </button>
+                        )}
+                    </div>
+                )}
+            </div>
             <div className={`${card} mt-3`}>
                 {hasDistance && (
                     <div className="flex gap-1">
@@ -115,7 +151,7 @@ export default function ActivityCharts({ series }: { series: Series }) {
                     </div>
                 )}
                 {series.channels.map((c, i) => {
-                    const present = presentValues(c);
+                    const present = values[i];
                     const avg = present.reduce((a, b) => a + b, 0) / present.length;
                     const extreme = c.invert ? present[0] : present[present.length - 1];
                     const color = COLORS[c.key] ?? '#0ea5e9';
@@ -126,8 +162,9 @@ export default function ActivityCharts({ series }: { series: Series }) {
                             <div className="flex items-baseline justify-between text-xs">
                                 <span className="font-medium">{c.label}</span>
                                 <span className={muted}>
-                                    avg {formatChannel(avg, c.unit)} · {c.invert ? 'best' : 'max'}{' '}
-                                    {formatChannel(extreme, c.unit)}
+                                    {present.length
+                                        ? `avg ${formatChannel(avg, c.unit)} · ${c.invert ? 'best' : 'max'} ${formatChannel(extreme, c.unit)}`
+                                        : 'No samples'}
                                 </span>
                             </div>
                             <div className={muted}>
@@ -135,6 +172,14 @@ export default function ActivityCharts({ series }: { series: Series }) {
                                     <Chart
                                         data={data}
                                         syncId={syncId}
+                                        onMouseMove={({ activeTooltipIndex, isTooltipActive }) =>
+                                            onHoverTime?.(
+                                                isTooltipActive && activeTooltipIndex != null
+                                                    ? (data[Number(activeTooltipIndex)]?.time ?? null)
+                                                    : null,
+                                            )
+                                        }
+                                        onMouseLeave={() => onHoverTime?.(null)}
                                         margin={{ top: 4, right: 0, bottom: 0, left: 0 }}
                                     >
                                         <CartesianGrid stroke="currentColor" strokeOpacity={0.12} vertical={false} />
@@ -150,7 +195,7 @@ export default function ActivityCharts({ series }: { series: Series }) {
                                             minTickGap={48}
                                         />
                                         <YAxis
-                                            domain={yDomain(present)}
+                                            domain={present.length ? yDomain(present) : undefined}
                                             allowDataOverflow
                                             reversed={c.invert}
                                             tickFormatter={
@@ -170,7 +215,7 @@ export default function ActivityCharts({ series }: { series: Series }) {
                                                 strokeWidth={1.5}
                                                 fill={color}
                                                 fillOpacity={0.2}
-                                                dot={false}
+                                                dot={data.length === 1}
                                                 connectNulls
                                                 isAnimationActive={false}
                                             />
@@ -180,7 +225,7 @@ export default function ActivityCharts({ series }: { series: Series }) {
                                                 dataKey={c.key}
                                                 stroke={color}
                                                 strokeWidth={1.5}
-                                                dot={false}
+                                                dot={data.length === 1}
                                                 connectNulls
                                                 isAnimationActive={false}
                                             />
