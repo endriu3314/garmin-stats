@@ -138,12 +138,15 @@ func sessionFixture(sport uint8, start uint32, avgSpeed uint16, distance uint32)
 }
 
 func swimFixture() []byte {
-	length := func(idx uint16, start uint32, elapsed, timer uint32, strokes uint16, active bool) []byte {
+	length := func(idx uint16, start uint32, elapsed, timer uint32, strokes uint16, stroke, cadence byte, active bool) []byte {
 		typ := byte(0)
+		speed := fitU16(900)
 		if active {
 			typ = 1
+		} else {
+			speed = fitU16(0xFFFF)
 		}
-		return fitDataRecord(3, fitU32(start), fitU32(elapsed), fitU32(timer), fitU16(strokes), fitU16(900), fitU16(idx), []byte{typ})
+		return fitDataRecord(3, fitU32(start), fitU32(elapsed), fitU32(timer), fitU16(strokes), speed, fitU16(idx), []byte{typ, stroke, cadence})
 	}
 	records := append(fileIDRecords(),
 		fitDefRecord(1, false, 18, [][3]byte{
@@ -185,15 +188,16 @@ func swimFixture() []byte {
 			fitU16(3)),
 		fitDefRecord(3, false, 101, [][3]byte{
 			{2, 4, 0x86}, {3, 4, 0x86}, {4, 4, 0x86}, {5, 2, 0x84}, {6, 2, 0x84}, {254, 2, 0x84}, {12, 1, 0},
+			{7, 1, 0}, {9, 1, 2},
 		}, nil),
-		length(0, 1100000000, 45000, 40000, 11, true),
-		length(1, 1100000040, 42000, 41000, 12, true),
-		length(2, 1100000080, 30000, 0, 0, false),
-		length(3, 1100000120, 40000, 40000, 10, true),
-		length(4, 1100000600, 38000, 38000, 12, true),
-		length(5, 1100000630, 35000, 35000, 0, true),
-		length(6, 1100001300, 40000, 36000, 14, true),
-		length(7, 1100002000, 30000, 30000, 10, true),
+		length(0, 1100000000, 45000, 40000, 11, 0, 30, true),
+		length(1, 1100000040, 42000, 41000, 12, 0, 30, true),
+		length(2, 1100000080, 30000, 0, 0, 0xFF, 0xFF, false),
+		length(3, 1100000120, 40000, 40000, 10, 4, 30, true),
+		length(4, 1100000600, 38000, 38000, 12, 0, 30, true),
+		length(5, 1100000630, 35000, 35000, 0, 0, 30, true),
+		length(6, 1100001300, 40000, 36000, 14, 0, 30, true),
+		length(7, 1100002000, 30000, 30000, 10, 0, 30, true),
 	)
 	return encodeFITFile(14, records...)
 }

@@ -58,6 +58,9 @@ type Length struct {
 	TimerTime   time.Duration
 	Strokes     uint16
 	AvgSpeed    float64
+	Stroke      SwimStroke
+	HasStroke   bool
+	Cadence     uint8
 	Active      bool
 }
 
@@ -125,6 +128,7 @@ func NewActivity(f File) Activity {
 		case 216:
 			a.TimeInZones = append(a.TimeInZones, newTimeInZone(m))
 		case 101:
+			_, hasStroke := m.Field(7)
 			a.Lengths = append(a.Lengths, Length{
 				Index:       uint16(m.uint(254)),
 				StartTime:   m.time(2),
@@ -132,6 +136,9 @@ func NewActivity(f File) Activity {
 				TimerTime:   scaledDuration(m, 4),
 				Strokes:     uint16(m.uint(5)),
 				AvgSpeed:    m.scaledFirst(6),
+				Stroke:      SwimStroke(m.uint(7)),
+				HasStroke:   hasStroke,
+				Cadence:     uint8(m.uint(9)),
 				Active:      m.uint(12) == 1,
 			})
 		}

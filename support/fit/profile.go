@@ -52,6 +52,38 @@ func (s Sport) String() string {
 	return fmt.Sprintf("sport_%d", uint8(s))
 }
 
+type SwimStroke uint8
+
+const (
+	StrokeFreestyle    SwimStroke = 0
+	StrokeBackstroke   SwimStroke = 1
+	StrokeBreaststroke SwimStroke = 2
+	StrokeButterfly    SwimStroke = 3
+	StrokeDrill        SwimStroke = 4
+	StrokeMixed        SwimStroke = 5
+	StrokeIM           SwimStroke = 6
+)
+
+func (s SwimStroke) String() string {
+	switch s {
+	case StrokeFreestyle:
+		return "freestyle"
+	case StrokeBackstroke:
+		return "backstroke"
+	case StrokeBreaststroke:
+		return "breaststroke"
+	case StrokeButterfly:
+		return "butterfly"
+	case StrokeDrill:
+		return "drill"
+	case StrokeMixed:
+		return "mixed"
+	case StrokeIM:
+		return "IM"
+	}
+	return fmt.Sprintf("stroke_%d", uint8(s))
+}
+
 type scaleOffset struct {
 	scale  float64
 	offset float64

@@ -1,5 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
 interface MetricValue {
     key: string;
@@ -27,6 +27,8 @@ interface Session {
     heartRateZonesSource: string;
     lapColumns: LapColumn[];
     laps: string[][];
+    lengthColumns: LapColumn[];
+    lapLengths: string[][][];
 }
 
 interface Props {
@@ -69,6 +71,14 @@ function toMarkdown(activity: Props['activity']): string {
             lines.push(`| # | ${s.lapColumns.map((c) => c.label).join(' | ')} |`);
             lines.push(`|---|${s.lapColumns.map(() => '---').join('|')}|`);
             s.laps.forEach((lap, i) => lines.push(`| ${i + 1} | ${lap.join(' | ')} |`));
+            if (s.lapLengths.some((lengths) => lengths.length > 0)) {
+                lines.push('', '### Lengths', '');
+                lines.push(`| Lap | # | ${s.lengthColumns.map((c) => c.label).join(' | ')} |`);
+                lines.push(`|---|---|${s.lengthColumns.map(() => '---').join('|')}|`);
+                s.lapLengths.forEach((lengths, i) =>
+                    lengths.forEach((len, j) => lines.push(`| ${i + 1} | ${j + 1} | ${len.join(' | ')} |`)),
+                );
+            }
         }
         lines.push('');
     }
@@ -78,6 +88,18 @@ function toMarkdown(activity: Props['activity']): string {
 export default function Show({ activity }: Props) {
     const first = activity.sessions[0];
     const [copied, setCopied] = useState(false);
+    const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+    const toggleLap = (key: string) =>
+        setExpanded((prev) => {
+            const next = new Set(prev);
+            if (next.has(key)) {
+                next.delete(key);
+            } else {
+                next.add(key);
+            }
+            return next;
+        });
 
     const copy = async () => {
         await navigator.clipboard.writeText(toMarkdown(activity));
@@ -192,26 +214,104 @@ export default function Show({ activity }: Props) {
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                                {s.laps.map((lap, j) => (
-                                                    <tr
-                                                        key={j}
-                                                        className="border-b border-[#e3e3e0] last:border-0 odd:bg-[#FDFDFC] even:bg-white hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:odd:bg-[#161615] dark:even:bg-[#1a1a19] dark:hover:bg-[#232322]"
-                                                    >
-                                                        <td className="px-4 py-2.5">{j + 1}</td>
-                                                        {lap.map((cell, k) => (
-                                                            <td
-                                                                key={k}
-                                                                className={
-                                                                    s.lapColumns[k].key === 'start'
-                                                                        ? 'px-4 py-2.5 whitespace-nowrap'
-                                                                        : numeric
-                                                                }
+                                                {s.laps.map((lap, j) => {
+                                                    const lengths = s.lapLengths[j] ?? [];
+                                                    const expandable = lengths.length > 0;
+                                                    const key = `${i}-${j}`;
+                                                    const open = expanded.has(key);
+                                                    return (
+                                                        <Fragment key={j}>
+                                                            <tr
+                                                                onClick={expandable ? () => toggleLap(key) : undefined}
+                                                                className={`border-b border-[#e3e3e0] last:border-0 odd:bg-[#FDFDFC] even:bg-white hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:odd:bg-[#161615] dark:even:bg-[#1a1a19] dark:hover:bg-[#232322] ${expandable ? 'cursor-pointer' : ''}`}
                                                             >
-                                                                {cell}
-                                                            </td>
-                                                        ))}
-                                                    </tr>
-                                                ))}
+                                                                <td className="px-4 py-2.5">
+                                                                    <span className="flex items-center gap-1.5">
+                                                                        {expandable && (
+                                                                            <button
+                                                                                type="button"
+                                                                                aria-expanded={open}
+                                                                                aria-label={`Toggle lengths for lap ${j + 1}`}
+                                                                                onClick={(e) => {
+                                                                                    e.stopPropagation();
+                                                                                    toggleLap(key);
+                                                                                }}
+                                                                                className="text-[#706f6c] hover:text-[#1b1b18] dark:text-[#A1A09A] dark:hover:text-[#EDEDEC]"
+                                                                            >
+                                                                                <svg
+                                                                                    viewBox="0 0 8 8"
+                                                                                    className={`h-2.5 w-2.5 transition-transform ${open ? 'rotate-90' : ''}`}
+                                                                                    fill="currentColor"
+                                                                                >
+                                                                                    <path d="M1 0l6 4-6 4z" />
+                                                                                </svg>
+                                                                            </button>
+                                                                        )}
+                                                                        {j + 1}
+                                                                    </span>
+                                                                </td>
+                                                                {lap.map((cell, k) => (
+                                                                    <td
+                                                                        key={k}
+                                                                        className={
+                                                                            s.lapColumns[k].key === 'start'
+                                                                                ? 'px-4 py-2.5 whitespace-nowrap'
+                                                                                : numeric
+                                                                        }
+                                                                    >
+                                                                        {cell}
+                                                                    </td>
+                                                                ))}
+                                                            </tr>
+                                                            {open && (
+                                                                <tr className="border-b border-[#e3e3e0] bg-[#f6f6f4] dark:border-[#3E3E3A] dark:bg-[#1a1a19]">
+                                                                    <td
+                                                                        colSpan={s.lapColumns.length + 1}
+                                                                        className="px-4 py-3"
+                                                                    >
+                                                                        <table className="w-full text-sm">
+                                                                            <thead>
+                                                                                <tr className="border-b border-[#e3e3e0] text-left text-xs tracking-wide text-[#706f6c] uppercase dark:border-[#3E3E3A] dark:text-[#A1A09A]">
+                                                                                    <th className="px-4 py-2 font-medium">
+                                                                                        #
+                                                                                    </th>
+                                                                                    {s.lengthColumns.map((c) => (
+                                                                                        <th
+                                                                                            key={c.key}
+                                                                                            className={`${numeric} font-medium`}
+                                                                                        >
+                                                                                            {c.label}
+                                                                                        </th>
+                                                                                    ))}
+                                                                                </tr>
+                                                                            </thead>
+                                                                            <tbody>
+                                                                                {lengths.map((len, n) => (
+                                                                                    <tr
+                                                                                        key={n}
+                                                                                        className={`border-b border-[#e3e3e0] last:border-0 dark:border-[#3E3E3A] ${len[0] === 'Rest' ? 'text-[#A1A09A] dark:text-[#706f6c]' : ''}`}
+                                                                                    >
+                                                                                        <td className="px-4 py-1.5">
+                                                                                            {n + 1}
+                                                                                        </td>
+                                                                                        {len.map((cell, k) => (
+                                                                                            <td
+                                                                                                key={k}
+                                                                                                className={`${numeric} py-1.5`}
+                                                                                            >
+                                                                                                {cell}
+                                                                                            </td>
+                                                                                        ))}
+                                                                                    </tr>
+                                                                                ))}
+                                                                            </tbody>
+                                                                        </table>
+                                                                    </td>
+                                                                </tr>
+                                                            )}
+                                                        </Fragment>
+                                                    );
+                                                })}
                                             </tbody>
                                         </table>
                                     </div>

@@ -75,6 +75,8 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.lapColumns.4.key", "cadence").
 		AssertProp("activity.sessions.0.laps.0.2", "10.50 km").
 		AssertProp("activity.sessions.0.laps.0.4", "85 rpm").
+		AssertProp("activity.sessions.0.lengthColumns", []string{}).
+		AssertProp("activity.sessions.0.lapLengths.0", []string{}).
 		AssertPropMissing("activity.sessions.0.laps.1")
 
 	client.Get("/activities/swim").
@@ -91,7 +93,13 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.laps.1.4", "-").
 		AssertProp("activity.sessions.0.laps.2.4", "50").
 		AssertProp("activity.sessions.0.laps.3.4", "50").
-		AssertPropMissing("activity.sessions.0.laps.4")
+		AssertPropMissing("activity.sessions.0.laps.4").
+		AssertProp("activity.sessions.0.lengthColumns.0.key", "stroke").
+		AssertProp("activity.sessions.0.lapLengths.0.0.0", "freestyle").
+		AssertProp("activity.sessions.0.lapLengths.0.2.0", "Rest").
+		AssertProp("activity.sessions.0.lapLengths.0.3.0", "drill").
+		AssertProp("activity.sessions.0.lapLengths.1", []string{}).
+		AssertPropMissing("activity.sessions.0.lapLengths.0.4")
 
 	client.Get("/activities/missing").AssertNotFound()
 	client.Get("/activities/..%2F.env").AssertNotFound()

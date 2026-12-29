@@ -101,8 +101,17 @@ func TestSwimActivity(t *testing.T) {
 		l.Strokes != 11 || l.AvgSpeed != 0.9 || !l.Active {
 		t.Errorf("length = %+v", l)
 	}
+	if !l.HasStroke || l.Stroke != fit.StrokeFreestyle || l.Cadence != 30 {
+		t.Errorf("length stroke/cadence = %v %v %d", l.HasStroke, l.Stroke, l.Cadence)
+	}
 	if a.Lengths[2].Active {
 		t.Error("idle length marked active")
+	}
+	if a.Lengths[2].HasStroke {
+		t.Error("idle length should have no stroke")
+	}
+	if a.Lengths[3].Stroke != fit.StrokeDrill {
+		t.Errorf("length 3 stroke = %v, want drill", a.Lengths[3].Stroke)
 	}
 	if a.Lengths[7].Index != 7 {
 		t.Errorf("length index = %d, want 7", a.Lengths[7].Index)
@@ -160,6 +169,27 @@ func TestSportString(t *testing.T) {
 	for _, tt := range tests {
 		if got := tt.sport.String(); got != tt.want {
 			t.Errorf("Sport(%d).String() = %q, want %q", tt.sport, got, tt.want)
+		}
+	}
+}
+
+func TestSwimStrokeString(t *testing.T) {
+	tests := []struct {
+		stroke fit.SwimStroke
+		want   string
+	}{
+		{fit.StrokeFreestyle, "freestyle"},
+		{fit.StrokeBackstroke, "backstroke"},
+		{fit.StrokeBreaststroke, "breaststroke"},
+		{fit.StrokeButterfly, "butterfly"},
+		{fit.StrokeDrill, "drill"},
+		{fit.StrokeMixed, "mixed"},
+		{fit.StrokeIM, "IM"},
+		{fit.SwimStroke(99), "stroke_99"},
+	}
+	for _, tt := range tests {
+		if got := tt.stroke.String(); got != tt.want {
+			t.Errorf("SwimStroke(%d).String() = %q, want %q", tt.stroke, got, tt.want)
 		}
 	}
 }

@@ -56,6 +56,8 @@ type session struct {
 	HeartRateZonesSource string         `json:"heartRateZonesSource"`
 	LapColumns           []lapColumn    `json:"lapColumns"`
 	Laps                 [][]string     `json:"laps"`
+	LengthColumns        []lapColumn    `json:"lengthColumns"`
+	LapLengths           [][][]string   `json:"lapLengths"`
 }
 
 type detail struct {
@@ -103,6 +105,30 @@ func zoneRange(z sports.HeartRateZone) string {
 		return fmt.Sprintf("< %d bpm", z.High)
 	}
 	return fmt.Sprintf("%d–%d bpm", z.Low, z.High)
+}
+
+func columns(metrics []sports.Metric) []lapColumn {
+	cols := make([]lapColumn, 0, len(metrics))
+	for _, m := range metrics {
+		cols = append(cols, lapColumn{Key: m.Key, Label: m.Label})
+	}
+	return cols
+}
+
+func rows(metrics []sports.Metric, segs []sports.Segment) [][]string {
+	out := make([][]string, 0, len(segs))
+	for _, seg := range segs {
+		row := make([]string, len(metrics))
+		for i, m := range metrics {
+			if v, ok := m.Value(seg); ok {
+				row[i] = v
+			} else {
+				row[i] = "-"
+			}
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 func metricOr(d sports.Definition, seg sports.Segment, key, missing string) string {
@@ -168,22 +194,13 @@ func Show(r *web.Request) *web.Response {
 				sv.HeartRateZonesSource = fmt.Sprintf("Calculated from heart-rate samples using zones from %s", fallbackID)
 			}
 		}
-		sv.LapColumns = make([]lapColumn, 0, len(d.Laps))
-		for _, m := range d.Laps {
-			sv.LapColumns = append(sv.LapColumns, lapColumn{Key: m.Key, Label: m.Label})
-		}
+		sv.LapColumns = columns(d.Laps)
+		sv.LengthColumns = columns(d.Lengths)
 		lapSegs := sports.LapSegments(a, s)
-		sv.Laps = make([][]string, 0, len(lapSegs))
-		for _, ls := range lapSegs {
-			row := make([]string, len(d.Laps))
-			for i, m := range d.Laps {
-				if v, ok := m.Value(ls); ok {
-					row[i] = v
-				} else {
-					row[i] = "-"
-				}
-			}
-			sv.Laps = append(sv.Laps, row)
+		sv.Laps = rows(d.Laps, lapSegs)
+		sv.LapLengths = make([][][]string, len(lapSegs))
+		for j, ls := range lapSegs {
+			sv.LapLengths[j] = rows(d.Lengths, sports.LengthSegments(ls))
 		}
 		sessions = append(sessions, sv)
 	}

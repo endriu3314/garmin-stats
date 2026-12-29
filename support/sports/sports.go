@@ -38,6 +38,29 @@ func LapSegments(a fit.Activity, s fit.Session) []Segment {
 	return segs
 }
 
+func LengthSegments(lap Segment) []Segment {
+	segs := make([]Segment, 0, len(lap.Lengths))
+	for _, l := range lap.Lengths {
+		seg := Segment{
+			Sport:      lap.Sport,
+			PoolLength: lap.PoolLength,
+			Lengths:    []fit.Length{l},
+			Summary: fit.Summary{
+				StartTime:   l.StartTime,
+				ElapsedTime: l.ElapsedTime,
+				TimerTime:   l.TimerTime,
+				AvgSpeed:    l.AvgSpeed,
+				AvgCadence:  l.Cadence,
+			},
+		}
+		if l.Active {
+			seg.Distance = lap.PoolLength
+		}
+		segs = append(segs, seg)
+	}
+	return segs
+}
+
 type Metric struct {
 	Key   string
 	Label string
@@ -83,6 +106,43 @@ var (
 	metricSwolf = metric("swolf", "SWOLF", func(s Segment) (string, bool) {
 		sw := fit.Swolf(s.Lengths)
 		return fmt.Sprintf("%d", sw), sw > 0
+	})
+	metricStroke = metric("stroke", "Stroke", func(s Segment) (string, bool) {
+		if len(s.Lengths) == 0 {
+			return "", false
+		}
+		var stroke fit.SwimStroke
+		active := 0
+		for _, l := range s.Lengths {
+			if !l.Active {
+				continue
+			}
+			active++
+			if !l.HasStroke {
+				return "", false
+			}
+			if active == 1 {
+				stroke = l.Stroke
+			} else if l.Stroke != stroke {
+				return "mixed", true
+			}
+		}
+		if active == 0 {
+			return "Rest", true
+		}
+		return stroke.String(), true
+	})
+	metricStrokes = metric("strokes", "Strokes", func(s Segment) (string, bool) {
+		var total uint16
+		for _, l := range s.Lengths {
+			if l.Active {
+				total += l.Strokes
+			}
+		}
+		return fmt.Sprintf("%d", total), total > 0
+	})
+	metricStrokeRate = metric("strokeRate", "Stroke rate", func(s Segment) (string, bool) {
+		return fmt.Sprintf("%d spm", s.AvgCadence), s.AvgCadence > 0
 	})
 	metricPoolLength = metric("poolLength", "Pool length", func(s Segment) (string, bool) {
 		return fmt.Sprintf("%.0f m", s.PoolLength), s.PoolLength > 0
@@ -130,6 +190,7 @@ func minSec(seconds float64) string {
 type Definition struct {
 	Summary []Metric
 	Laps    []Metric
+	Lengths []Metric
 }
 
 func For(s fit.Sport) Definition {
@@ -157,6 +218,7 @@ func (d Definition) Lookup(key string) (Metric, bool) {
 var swimming = Definition{
 	Summary: []Metric{metricDuration, metricElapsed, metricDistanceM, metricPace100m, metricSwolf, metricPoolLength, metricAvgHR, metricMaxHR, metricCalories},
 	Laps:    []Metric{metricStart, metricDuration, metricDistanceM, metricPace100m, metricSwolf, metricAvgHR, metricMaxHR},
+	Lengths: []Metric{metricStroke, metricDuration, metricPace100m, metricStrokes, metricSwolf, metricStrokeRate},
 }
 
 var cycling = Definition{

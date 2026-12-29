@@ -80,6 +80,45 @@ func TestSwimDefinition(t *testing.T) {
 	}
 }
 
+func TestSwimLengthSegments(t *testing.T) {
+	a := fit.NewActivity(mustDecodeFIT(t, swimFixture())[0])
+	s := a.Sessions[0]
+	d := sports.For(s.Sport)
+
+	laps := sports.LapSegments(a, s)
+	segs := sports.LengthSegments(laps[0])
+	if len(segs) != 4 {
+		t.Fatalf("got %d length segments, want 4", len(segs))
+	}
+	for i, seg := range segs {
+		if seg.Sport != fit.SportSwimming || seg.PoolLength != 25 || len(seg.Lengths) != 1 {
+			t.Errorf("length %d: sport %v, pool %v, lengths %d", i, seg.Sport, seg.PoolLength, len(seg.Lengths))
+		}
+	}
+
+	vals := sports.Values(d.Lengths, segs[0])
+	for key, want := range map[string]string{
+		"stroke": "freestyle", "duration": "40s", "pace": "1:51 /100m",
+		"strokes": "11", "swolf": "51", "strokeRate": "30 spm",
+	} {
+		assertMetric(t, vals, key, want)
+	}
+	if !segs[0].StartTime.Equal(a.Lengths[0].StartTime) || segs[0].Distance != 25 {
+		t.Errorf("length 0 segment = %+v", segs[0].Summary)
+	}
+
+	rest := sports.Values(d.Lengths, segs[2])
+	assertMetric(t, rest, "stroke", "Rest")
+	if _, ok := metricValue(rest, "pace"); ok {
+		t.Error("rest length pace should be unavailable")
+	}
+	if segs[2].Distance != 0 {
+		t.Error("rest length should have no distance")
+	}
+
+	assertMetric(t, sports.Values(d.Lengths, segs[3]), "stroke", "drill")
+}
+
 func TestCyclingDefinition(t *testing.T) {
 	vals := segValues(t, sportSession(2, 2500,
 		[][3]byte{{15, 2, 0x84}, {18, 1, 2}, {19, 1, 2}, {20, 2, 0x84}, {21, 2, 0x84}, {22, 2, 0x84}},
