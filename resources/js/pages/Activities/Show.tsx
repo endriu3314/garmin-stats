@@ -239,7 +239,7 @@ export default function Show({ activity }: Props) {
                                                             >
                                                                 <td className="px-4 py-2.5">
                                                                     <span className="flex items-center gap-1.5">
-                                                                        {expandable && (
+                                                                        {expandable ? (
                                                                             <button
                                                                                 type="button"
                                                                                 aria-expanded={open}
@@ -248,7 +248,7 @@ export default function Show({ activity }: Props) {
                                                                                     e.stopPropagation();
                                                                                     toggleLap(key);
                                                                                 }}
-                                                                                className="text-[#706f6c] hover:text-[#1b1b18] dark:text-[#A1A09A] dark:hover:text-[#EDEDEC]"
+                                                                                className="flex w-2.5 text-[#706f6c] hover:text-[#1b1b18] dark:text-[#A1A09A] dark:hover:text-[#EDEDEC]"
                                                                             >
                                                                                 <svg
                                                                                     viewBox="0 0 8 8"
@@ -258,6 +258,8 @@ export default function Show({ activity }: Props) {
                                                                                     <path d="M1 0l6 4-6 4z" />
                                                                                 </svg>
                                                                             </button>
+                                                                        ) : (
+                                                                            <span aria-hidden className="w-2.5" />
                                                                         )}
                                                                         {j + 1}
                                                                     </span>
