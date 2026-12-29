@@ -150,7 +150,7 @@ func TestWalkingDefinition(t *testing.T) {
 	assertMetric(t, vals, "cadence", "86 spm")
 	assertMetric(t, vals, "maxCadence", "166 spm")
 	assertMetric(t, vals, "pace", "6:40 /km")
-	if !sports.For(fit.SportWalking).Map {
+	if !sports.For(fit.SportWalking).HasMap() {
 		t.Error("walking should show a map")
 	}
 }
@@ -160,11 +160,115 @@ func TestRunningDefinition(t *testing.T) {
 		[][3]byte{{18, 1, 2}, {19, 1, 2}}, [][]byte{{80}, {90}}))
 	assertMetric(t, vals, "pace", "5:33 /km")
 	assertMetric(t, vals, "cadence", "160 spm")
-	if !sports.For(fit.SportRunning).Map {
+	if !sports.For(fit.SportRunning).HasMap() {
 		t.Error("running should show a map")
 	}
-	if sports.For(fit.SportSwimming).Map {
+	if sports.For(fit.SportSwimming).HasMap() {
 		t.Error("swimming should not show a map")
+	}
+	if !sports.For(fit.SportCycling).HasMap() {
+		t.Error("cycling should show a map")
+	}
+}
+
+func TestGradientDefinitions(t *testing.T) {
+	keys := func(d sports.Definition) []string {
+		var out []string
+		for _, g := range d.Gradients {
+			out = append(out, g.Key)
+		}
+		return out
+	}
+	if got := keys(sports.For(fit.SportCycling)); !slices.Equal(got, []string{"speed", "heartRate", "elevation", "cadence", "power"}) {
+		t.Errorf("cycling gradients = %v", got)
+	}
+	for _, sport := range []fit.Sport{fit.SportWalking, fit.SportRunning} {
+		if got := keys(sports.For(sport)); !slices.Equal(got, []string{"pace", "heartRate", "elevation", "cadence"}) {
+			t.Errorf("sport %v gradients = %v", sport, got)
+		}
+	}
+}
+
+func routeFixture(sport uint8, speeds []uint32) []byte {
+	records := [][]byte{
+		fitDefRecord(0, false, 18, [][3]byte{
+			{253, 4, 0x86}, {2, 4, 0x86}, {5, 1, 0}, {7, 4, 0x86}, {8, 4, 0x86},
+		}, nil),
+		fitDataRecord(0,
+			fitU32(1100003600), fitU32(1100000000), []byte{sport}, fitU32(3600000), fitU32(3600000)),
+		fitDefRecord(1, false, 20, [][3]byte{
+			{253, 4, 0x86}, {0, 4, 0x85}, {1, 4, 0x85}, {3, 1, 2}, {4, 1, 2},
+			{7, 2, 0x84}, {73, 4, 0x86}, {78, 4, 0x86},
+		}, nil),
+	}
+	for i, speed := range speeds {
+		hr := byte(130 + i)
+		if i == 1 {
+			hr = 0xFF
+		}
+		records = append(records, fitDataRecord(1,
+			fitU32(1100000000+10*uint32(i)),
+			fitI32(500000000+100*int32(i)), fitI32(-300000000-100*int32(i)),
+			[]byte{hr}, []byte{80 + byte(i)}, fitU16(250), fitU32(speed), fitU32(3000+10*uint32(i))))
+	}
+	return encodeFITFile(14, records...)
+}
+
+func TestBuildRoute(t *testing.T) {
+	a := fit.NewActivity(mustDecodeFIT(t, routeFixture(2, []uint32{8350, 8450, 8550}))[0])
+	route := sports.BuildRoute(a, a.Sessions[0])
+
+	if len(route.Points) != 3 {
+		t.Fatalf("route points = %d, want 3", len(route.Points))
+	}
+	if route.Points[0] != [2]float64{41.90952, -25.14571} {
+		t.Errorf("point 0 = %v", route.Points[0])
+	}
+
+	var keys []string
+	for _, g := range route.Gradients {
+		keys = append(keys, g.Key)
+		if len(g.Values) != 3 {
+			t.Errorf("gradient %s values = %d, want 3", g.Key, len(g.Values))
+		}
+	}
+	if !slices.Equal(keys, []string{"speed", "heartRate", "elevation", "cadence", "power"}) {
+		t.Fatalf("gradient keys = %v", keys)
+	}
+	if got := *route.Gradients[0].Values[0]; got != 30.1 {
+		t.Errorf("speed = %v, want 30.1", got)
+	}
+	if route.Gradients[1].Values[1] != nil {
+		t.Error("heart rate for record 1 should be nil")
+	}
+	if got := *route.Gradients[1].Values[0]; got != 130 {
+		t.Errorf("heart rate = %v, want 130", got)
+	}
+	if got := *route.Gradients[2].Values[0]; got != 100 {
+		t.Errorf("elevation = %v, want 100 (3000/5-500)", got)
+	}
+}
+
+func TestBuildRoutePace(t *testing.T) {
+	a := fit.NewActivity(mustDecodeFIT(t, routeFixture(11, []uint32{8000, 0}))[0])
+	route := sports.BuildRoute(a, a.Sessions[0])
+
+	if len(route.Gradients) == 0 || route.Gradients[0].Key != "pace" || !route.Gradients[0].Invert {
+		t.Fatalf("first gradient = %+v", route.Gradients)
+	}
+	if got := *route.Gradients[0].Values[0]; got != 125 {
+		t.Errorf("pace = %v, want 125 s/km", got)
+	}
+	if route.Gradients[0].Values[1] != nil {
+		t.Error("pace should be nil when speed < 0.5 m/s")
+	}
+}
+
+func TestBuildRouteNoMap(t *testing.T) {
+	a := fit.NewActivity(mustDecodeFIT(t, swimFixture())[0])
+	route := sports.BuildRoute(a, a.Sessions[0])
+	if len(route.Points) != 0 || len(route.Gradients) != 0 {
+		t.Errorf("swim route = %v points, %v gradients", len(route.Points), len(route.Gradients))
 	}
 }
 

@@ -30,7 +30,18 @@ interface Session {
     laps: string[][];
     lengthColumns: LapColumn[];
     lapLengths: string[][][];
-    route: [number, number][];
+    route: {
+        points: [number, number][];
+        gradients: RouteGradient[];
+    };
+}
+
+interface RouteGradient {
+    key: string;
+    label: string;
+    unit: string;
+    invert: boolean;
+    values: (number | null)[];
 }
 
 interface Props {
@@ -159,11 +170,11 @@ export default function Show({ activity }: Props) {
                                 ))}
                             </div>
 
-                            {s.route.length > 1 && (
+                            {s.route.points.length > 1 && (
                                 <div className="mt-6">
                                     <h3 className="text-lg font-medium">Map</h3>
                                     <div className="relative z-0 isolate mt-3 overflow-hidden rounded-lg border border-[#e3e3e0] dark:border-[#3E3E3A]">
-                                        <RouteMap route={s.route} />
+                                        <RouteMap key={`${activity.id}-${i}`} route={s.route} />
                                     </div>
                                 </div>
                             )}

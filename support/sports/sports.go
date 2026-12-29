@@ -3,6 +3,7 @@ package sports
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"app/support/fit"
@@ -188,10 +189,14 @@ func minSec(seconds float64) string {
 }
 
 type Definition struct {
-	Summary []Metric
-	Laps    []Metric
-	Lengths []Metric
-	Map     bool
+	Summary   []Metric
+	Laps      []Metric
+	Lengths   []Metric
+	Gradients []Gradient
+}
+
+func (d Definition) HasMap() bool {
+	return len(d.Gradients) > 0
 }
 
 func For(s fit.Sport) Definition {
@@ -225,15 +230,15 @@ var swimming = Definition{
 }
 
 var cycling = Definition{
-	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricMaxSpeedKmh, metricCadenceRpm, metricMaxCadenceRpm, metricAvgPower, metricMaxPower, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories},
-	Laps:    []Metric{metricStart, metricDuration, metricDistanceKm, metricSpeedKmh, metricCadenceRpm, metricAvgPower, metricAvgHR, metricMaxHR},
-	Map:     true,
+	Summary:   []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricMaxSpeedKmh, metricCadenceRpm, metricMaxCadenceRpm, metricAvgPower, metricMaxPower, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories},
+	Laps:      []Metric{metricStart, metricDuration, metricDistanceKm, metricSpeedKmh, metricCadenceRpm, metricAvgPower, metricAvgHR, metricMaxHR},
+	Gradients: []Gradient{gradientSpeedKmh, gradientHeartRate, gradientElevation, gradientCadenceRpm, gradientPower},
 }
 
 var walking = Definition{
-	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricMaxCadenceSpm, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories},
-	Laps:    []Metric{metricStart, metricDuration, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricAvgHR, metricMaxHR},
-	Map:     true,
+	Summary:   []Metric{metricDuration, metricElapsed, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricMaxCadenceSpm, metricAscent, metricDescent, metricAvgHR, metricMaxHR, metricCalories},
+	Laps:      []Metric{metricStart, metricDuration, metricDistanceKm, metricPaceKm, metricCadenceSpm, metricAvgHR, metricMaxHR},
+	Gradients: []Gradient{gradientPaceKm, gradientHeartRate, gradientElevation, gradientCadenceSpm},
 }
 
 var running = walking
@@ -241,6 +246,95 @@ var running = walking
 var generic = Definition{
 	Summary: []Metric{metricDuration, metricElapsed, metricDistanceKm, metricSpeedKmh, metricAvgHR, metricMaxHR, metricCalories},
 	Laps:    []Metric{metricStart, metricDuration, metricDistanceKm, metricSpeedKmh, metricAvgHR, metricMaxHR},
+}
+
+type Gradient struct {
+	Key, Label, Unit string
+	Invert           bool // true when a higher value means slower (pace), so fast colors like speed
+	value            func(fit.Record) (float64, bool)
+}
+
+func gradient(key, label, unit string, invert bool, value func(fit.Record) (float64, bool)) Gradient {
+	return Gradient{Key: key, Label: label, Unit: unit, Invert: invert, value: value}
+}
+
+var (
+	gradientSpeedKmh = gradient("speed", "Speed", "km/h", false, func(r fit.Record) (float64, bool) {
+		return r.Speed * 3.6, true
+	})
+	gradientPaceKm = gradient("pace", "Pace", "/km", true, func(r fit.Record) (float64, bool) {
+		if r.Speed < 0.5 {
+			return 0, false
+		}
+		return 1000 / r.Speed, true
+	})
+	gradientHeartRate = gradient("heartRate", "Heart rate", "bpm", false, func(r fit.Record) (float64, bool) {
+		return float64(r.HeartRate), r.HeartRate > 0
+	})
+	gradientElevation = gradient("elevation", "Elevation", "m", false, func(r fit.Record) (float64, bool) {
+		return r.Altitude, r.HasAltitude
+	})
+	gradientCadenceRpm = gradient("cadence", "Cadence", "rpm", false, func(r fit.Record) (float64, bool) {
+		return float64(r.Cadence), r.Cadence > 0
+	})
+	gradientCadenceSpm = gradient("cadence", "Cadence", "spm", false, func(r fit.Record) (float64, bool) {
+		return 2 * float64(r.Cadence), r.Cadence > 0
+	})
+	gradientPower = gradient("power", "Power", "W", false, func(r fit.Record) (float64, bool) {
+		return float64(r.Power), r.Power > 0
+	})
+)
+
+type RouteGradient struct {
+	Key    string     `json:"key"`
+	Label  string     `json:"label"`
+	Unit   string     `json:"unit"`
+	Invert bool       `json:"invert"`
+	Values []*float64 `json:"values"` // parallel to Points; null where the record lacks the value
+}
+
+type Route struct {
+	Points    [][2]float64    `json:"points"`
+	Gradients []RouteGradient `json:"gradients"`
+}
+
+func BuildRoute(a fit.Activity, s fit.Session) Route {
+	route := Route{Points: make([][2]float64, 0), Gradients: make([]RouteGradient, 0)}
+	d := For(s.Sport)
+	if !d.HasMap() {
+		return route
+	}
+	var records []fit.Record
+	for _, r := range a.SessionRecords(s) {
+		if r.HasPosition {
+			records = append(records, r)
+		}
+	}
+	cols := make([][]*float64, len(d.Gradients))
+	for i := range cols {
+		cols[i] = make([]*float64, len(records))
+	}
+	for j, r := range records {
+		route.Points = append(route.Points, [2]float64{
+			math.Round(r.Latitude*1e5) / 1e5,
+			math.Round(r.Longitude*1e5) / 1e5,
+		})
+		for i, g := range d.Gradients {
+			if v, ok := g.value(r); ok {
+				v = math.Round(v*10) / 10
+				cols[i][j] = &v
+			}
+		}
+	}
+	for i, g := range d.Gradients {
+		if !slices.ContainsFunc(cols[i], func(v *float64) bool { return v != nil }) {
+			continue
+		}
+		route.Gradients = append(route.Gradients, RouteGradient{
+			Key: g.Key, Label: g.Label, Unit: g.Unit, Invert: g.Invert, Values: cols[i],
+		})
+	}
+	return route
 }
 
 type Value struct {

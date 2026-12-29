@@ -68,6 +68,9 @@ func TestNewActivity(t *testing.T) {
 		t.Fatalf("got %d records", len(a.Records))
 	}
 	r := a.Records[0]
+	if !r.HasAltitude {
+		t.Error("record should have altitude (field 78)")
+	}
 	if !r.HasPosition {
 		t.Fatal("record has no position")
 	}
@@ -85,6 +88,19 @@ func TestNewActivity(t *testing.T) {
 	}
 	if r.Distance != 500 || r.HeartRate != 130 || r.Power != 250 || r.Temperature != 21 {
 		t.Errorf("record = %+v", r)
+	}
+}
+
+func TestRecordWithoutAltitude(t *testing.T) {
+	files := mustDecodeFIT(t, encodeFITFile(14,
+		fitDefRecord(0, false, 20, [][3]byte{
+			{253, 4, 0x86}, {3, 1, 2}, {73, 4, 0x86},
+		}, nil),
+		fitDataRecord(0, fitU32(1100000000), []byte{130}, fitU32(3050)),
+	))
+	a := fit.NewActivity(files[0])
+	if len(a.Records) != 1 || a.Records[0].HasAltitude {
+		t.Errorf("record = %+v, want no altitude", a.Records)
 	}
 }
 

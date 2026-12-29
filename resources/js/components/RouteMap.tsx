@@ -1,45 +1,191 @@
 import 'leaflet/dist/leaflet.css';
-import { useEffect, useRef } from 'react';
-import type { Map } from 'leaflet';
+import { useEffect, useRef, useState } from 'react';
+import type * as Leaflet from 'leaflet';
+import type { LayerGroup, Map } from 'leaflet';
 
-export default function RouteMap({ route }: { route: [number, number][] }) {
+interface RouteGradient {
+    key: string;
+    label: string;
+    unit: string;
+    invert: boolean;
+    values: (number | null)[];
+}
+
+interface Route {
+    points: [number, number][];
+    gradients: RouteGradient[];
+}
+
+const GRAY = '#9ca3af';
+const SOLID = '#f53003';
+const BINS = 32;
+
+// blue -> cyan -> green -> yellow -> red
+const STOPS: [number, [number, number, number]][] = [
+    [0, [37, 99, 235]],
+    [1 / 3, [6, 182, 212]],
+    [0.5, [34, 197, 94]],
+    [0.75, [234, 179, 8]],
+    [1, [220, 38, 38]],
+];
+
+function colorAt(t: number): string {
+    let i = 1;
+    while (i < STOPS.length - 1 && STOPS[i][0] < t) i++;
+    const [t0, c0] = STOPS[i - 1];
+    const [t1, c1] = STOPS[i];
+    const f = t1 === t0 ? 0 : (t - t0) / (t1 - t0);
+    const c = c0.map((a, k) => Math.round(a + (c1[k] - a) * f));
+    return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+function percentile(sorted: number[], p: number): number {
+    const i = Math.min(sorted.length - 1, Math.max(0, Math.round(((sorted.length - 1) * p) / 100)));
+    return sorted[i];
+}
+
+// Colors span p1–p99 so a lone GPS spike can't flatten the scale; min/max stay exact for the legend.
+function scale(gradient: RouteGradient) {
+    const present = gradient.values.filter((v): v is number => v !== null).sort((a, b) => a - b);
+    return {
+        lo: percentile(present, 1),
+        hi: percentile(present, 99),
+        min: present[0],
+        max: present[present.length - 1],
+    };
+}
+
+function formatValue(v: number, unit: string): string {
+    if (unit === '/km') {
+        const s = Math.round(v);
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} /km`;
+    }
+    if (unit === 'km/h') return `${v.toFixed(1)} ${unit}`;
+    return `${Math.round(v)} ${unit}`;
+}
+
+function drawRoute(L: typeof Leaflet, layer: LayerGroup, points: [number, number][], gradient: RouteGradient | null) {
+    layer.clearLayers();
+    if (!gradient) {
+        L.polyline(points, { color: SOLID, weight: 4 }).addTo(layer);
+        return;
+    }
+    const { lo, hi } = scale(gradient);
+    const bin = (v: number): number => {
+        let t = hi === lo ? 0.5 : Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+        if (gradient.invert) t = 1 - t;
+        return Math.min(BINS - 1, Math.floor(t * BINS));
+    };
+    // Merge consecutive segments sharing a bin into one polyline (sharing endpoints).
+    let run: [number, number][] = [points[0]];
+    let runBin = -1;
+    let runGray: boolean | null = null;
+    const flush = () => {
+        if (run.length > 1) {
+            const color = runGray ? GRAY : colorAt((runBin + 0.5) / BINS);
+            L.polyline(run, { color, weight: 4 }).addTo(layer);
+        }
+    };
+    for (let i = 0; i + 1 < points.length; i++) {
+        const v = gradient.values[i];
+        const gray = v === null;
+        const b = gray ? -1 : bin(v);
+        if (run.length > 1 && (gray !== runGray || (!gray && b !== runBin))) {
+            flush();
+            run = [points[i]];
+        }
+        run.push(points[i + 1]);
+        runBin = b;
+        runGray = gray;
+    }
+    flush();
+}
+
+export default function RouteMap({ route }: { route: Route }) {
     const ref = useRef<HTMLDivElement>(null);
+    const [ctx, setCtx] = useState<{
+        L: typeof Leaflet;
+        map: Map;
+        layer: LayerGroup;
+        markers: Leaflet.CircleMarker[];
+    } | null>(null);
+    const [selected, setSelected] = useState<string | null>(null);
+    const active = selected ?? route.gradients[0]?.key ?? 'solid';
+    const gradient = route.gradients.find((g) => g.key === active) ?? null;
 
     useEffect(() => {
-        if (!ref.current || route.length < 2) return;
-        let map: Map | undefined;
+        if (!ref.current || route.points.length < 2) return;
         let cancelled = false;
+        let map: Map | undefined;
 
         void import('leaflet').then((L) => {
             if (cancelled || !ref.current) return;
-            map = L.map(ref.current);
+            map = L.map(ref.current, { preferCanvas: true });
             L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
                 maxZoom: 19,
             }).addTo(map);
-            const line = L.polyline(route, { color: '#f53003', weight: 4 }).addTo(map);
-            L.circleMarker(route[0], {
-                radius: 6,
-                color: '#ffffff',
-                weight: 2,
-                fillColor: '#22c55e',
-                fillOpacity: 1,
-            }).addTo(map);
-            L.circleMarker(route[route.length - 1], {
-                radius: 6,
-                color: '#ffffff',
-                weight: 2,
-                fillColor: '#ef4444',
-                fillOpacity: 1,
-            }).addTo(map);
-            map.fitBounds(line.getBounds(), { padding: [24, 24] });
+            const layer = L.layerGroup().addTo(map);
+            const opts = { radius: 6, color: '#ffffff', weight: 2, fillOpacity: 1 };
+            const markers = [
+                L.circleMarker(route.points[0], { ...opts, fillColor: '#22c55e' }).addTo(map),
+                L.circleMarker(route.points[route.points.length - 1], { ...opts, fillColor: '#ef4444' }).addTo(map),
+            ];
+            map.fitBounds(L.latLngBounds(route.points), { padding: [24, 24] });
+            setCtx({ L, map, layer, markers });
         });
 
         return () => {
             cancelled = true;
+            setCtx(null);
             map?.remove();
         };
-    }, [route]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
-    return <div ref={ref} className="h-96 w-full" />;
+    useEffect(() => {
+        if (!ctx || route.points.length < 2) return;
+        drawRoute(ctx.L, ctx.layer, route.points, gradient);
+        ctx.markers.forEach((m) => m.bringToFront());
+    }, [ctx, route.points, gradient]);
+
+    const legend = gradient ? scale(gradient) : null;
+
+    return (
+        <div>
+            <div className="flex flex-wrap gap-1 border-b border-[#e3e3e0] px-3 py-2 dark:border-[#3E3E3A]">
+                {[{ key: 'solid', label: 'Solid' }, ...route.gradients].map((g) => (
+                    <button
+                        key={g.key}
+                        type="button"
+                        aria-pressed={active === g.key}
+                        onClick={() => setSelected(g.key)}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                            active === g.key
+                                ? 'bg-[#1b1b18] text-white dark:bg-[#EDEDEC] dark:text-[#1b1b18]'
+                                : 'text-[#706f6c] hover:bg-[#f0efec] hover:text-[#1b1b18] dark:text-[#A1A09A] dark:hover:bg-[#232322] dark:hover:text-[#EDEDEC]'
+                        }`}
+                    >
+                        {g.label}
+                    </button>
+                ))}
+            </div>
+            <div ref={ref} className="h-96 w-full" />
+            {gradient && legend && (
+                <div className="flex items-center gap-3 border-t border-[#e3e3e0] px-4 py-2.5 text-xs text-[#706f6c] tabular-nums dark:border-[#3E3E3A] dark:text-[#A1A09A]">
+                    <span>{formatValue(gradient.invert ? legend.hi : legend.lo, gradient.unit)}</span>
+                    <span
+                        className="h-2 min-w-0 flex-1 rounded-full"
+                        style={{
+                            background: `linear-gradient(to right, ${STOPS.map(([t, c]) => `rgb(${c[0]},${c[1]},${c[2]}) ${t * 100}%`).join(', ')})`,
+                        }}
+                    />
+                    <span>{formatValue(gradient.invert ? legend.lo : legend.hi, gradient.unit)}</span>
+                    <span className="whitespace-nowrap">
+                        · min {formatValue(legend.min, gradient.unit)} · max {formatValue(legend.max, gradient.unit)}
+                    </span>
+                </div>
+            )}
+        </div>
+    );
 }

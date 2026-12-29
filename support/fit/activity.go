@@ -73,6 +73,7 @@ type TimeInZone struct {
 type Record struct {
 	Timestamp                 time.Time
 	HasPosition               bool
+	HasAltitude               bool
 	Latitude, Longitude       float64
 	Altitude, Distance, Speed float64
 	HeartRate, Cadence        uint8
@@ -302,14 +303,19 @@ func newSummary(m Message, n summaryNums) Summary {
 }
 
 func newRecord(m Message) Record {
+	_, hasAlt := m.scaled(78)
+	if !hasAlt {
+		_, hasAlt = m.scaled(2)
+	}
 	r := Record{
-		Timestamp: m.time(253),
-		Altitude:  m.scaledFirst(78, 2),
-		Distance:  m.scaledFirst(5),
-		Speed:     m.scaledFirst(73, 6),
-		HeartRate: uint8(m.uint(3)),
-		Cadence:   uint8(m.uint(4)),
-		Power:     uint16(m.uint(7)),
+		Timestamp:   m.time(253),
+		HasAltitude: hasAlt,
+		Altitude:    m.scaledFirst(78, 2),
+		Distance:    m.scaledFirst(5),
+		Speed:       m.scaledFirst(73, 6),
+		HeartRate:   uint8(m.uint(3)),
+		Cadence:     uint8(m.uint(4)),
+		Power:       uint16(m.uint(7)),
 	}
 	if t, ok := m.sint(13); ok {
 		r.Temperature = int8(t)

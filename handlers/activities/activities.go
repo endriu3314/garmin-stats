@@ -58,7 +58,7 @@ type session struct {
 	Laps                 [][]string     `json:"laps"`
 	LengthColumns        []lapColumn    `json:"lengthColumns"`
 	LapLengths           [][][]string   `json:"lapLengths"`
-	Route                [][2]float64   `json:"route"`
+	Route                sports.Route   `json:"route"`
 }
 
 type detail struct {
@@ -203,17 +203,7 @@ func Show(r *web.Request) *web.Response {
 		for j, ls := range lapSegs {
 			sv.LapLengths[j] = rows(d.Lengths, sports.LengthSegments(ls))
 		}
-		sv.Route = make([][2]float64, 0)
-		if d.Map {
-			for _, rec := range a.SessionRecords(s) {
-				if rec.HasPosition {
-					sv.Route = append(sv.Route, [2]float64{
-						math.Round(rec.Latitude*1e5) / 1e5,
-						math.Round(rec.Longitude*1e5) / 1e5,
-					})
-				}
-			}
-		}
+		sv.Route = sports.BuildRoute(a, s)
 		sessions = append(sessions, sv)
 	}
 
