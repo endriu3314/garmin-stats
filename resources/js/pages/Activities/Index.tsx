@@ -1,5 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { Fragment, useState } from 'react';
+import SportFilters from '../../components/SportFilters';
+import TrainingNavigation from '../../components/TrainingNavigation';
 import { sportBadge } from '../../components/activityStyles';
 import type { ActivityRow } from '../../types/activities';
 
@@ -69,12 +71,6 @@ export default function Index({ activities, skipped }: Props) {
         );
     };
 
-    const sportCounts = new Map<string, number>();
-    for (const a of activities) {
-        sportCounts.set(a.sport, (sportCounts.get(a.sport) ?? 0) + 1);
-    }
-    const sportFilters = [...sportCounts.entries()].sort((a, b) => b[1] - a[1]);
-
     const filtered = sport === 'all' ? activities : activities.filter((a) => a.sport === sport);
 
     const totalDistance = filtered.reduce((sum, a) => sum + a.distanceMeters, 0);
@@ -95,19 +91,16 @@ export default function Index({ activities, skipped }: Props) {
     const columnCount = showSwolf ? 10 : 9;
 
     const numeric = 'px-4 py-2.5 text-right tabular-nums whitespace-nowrap';
-    const pill = 'rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer';
-    const pillIdle =
-        'border border-[#e3e3e0] text-[#706f6c] hover:border-[#c9c9c4] hover:text-[#1b1b18] dark:border-[#3E3E3A] dark:text-[#A1A09A] dark:hover:border-[#5a5a55] dark:hover:text-[#EDEDEC]';
-
     return (
         <>
             <Head title="Activities" />
 
             <div className="min-h-screen bg-[#FDFDFC] p-6 text-[#1b1b18] lg:p-10 dark:bg-[#0a0a0a] dark:text-[#EDEDEC]">
                 <main className="mx-auto w-full max-w-6xl">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                    <header className="flex flex-wrap items-center justify-between gap-3">
                         <h1 className="text-2xl font-medium">Activities</h1>
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-4">
+                            <TrainingNavigation current="Activities" />
                             {selected.length === 2 && (
                                 <Link
                                     href={`/compare?${new URLSearchParams({ a: selected[0], b: selected[1] })}`}
@@ -123,33 +116,11 @@ export default function Index({ activities, skipped }: Props) {
                                 Compare
                             </Link>
                         </div>
-                    </div>
+                    </header>
 
                     {activities.length > 0 && (
-                        <div className="mt-3 flex flex-wrap items-center gap-2">
-                            <button
-                                type="button"
-                                aria-pressed={sport === 'all'}
-                                onClick={() => setSport('all')}
-                                className={`${pill} ${
-                                    sport === 'all'
-                                        ? 'bg-[#1b1b18] text-white dark:bg-[#EDEDEC] dark:text-[#1b1b18]'
-                                        : pillIdle
-                                }`}
-                            >
-                                All {activities.length}
-                            </button>
-                            {sportFilters.map(([name, count]) => (
-                                <button
-                                    key={name}
-                                    type="button"
-                                    aria-pressed={sport === name}
-                                    onClick={() => setSport(name)}
-                                    className={`${pill} ${sport === name ? sportBadge(name) : pillIdle}`}
-                                >
-                                    {name} {count}
-                                </button>
-                            ))}
+                        <div className="mt-3">
+                            <SportFilters activities={activities} sport={sport} onChange={setSport} />
                         </div>
                     )}
 

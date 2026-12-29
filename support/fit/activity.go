@@ -76,6 +76,7 @@ type Record struct {
 	HasPosition               bool
 	HasAltitude               bool
 	HasSpeed                  bool
+	HasDistance               bool
 	Latitude, Longitude       float64
 	Altitude, Distance, Speed float64
 	HeartRate, Cadence        uint8
@@ -320,11 +321,13 @@ func newRecord(m Message) Record {
 	if !hasSpeed {
 		speed, hasSpeed = m.scaled(6)
 	}
+	distance, hasDistance := m.scaled(5)
 	r := Record{
 		Timestamp:   m.time(253),
 		HasAltitude: hasAlt,
+		HasDistance: hasDistance,
 		Altitude:    m.scaledFirst(78, 2),
-		Distance:    m.scaledFirst(5),
+		Distance:    distance,
 		HasSpeed:    hasSpeed,
 		Speed:       speed,
 		HeartRate:   uint8(m.uint(3)),
