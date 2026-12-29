@@ -59,6 +59,7 @@ type session struct {
 	LengthColumns        []lapColumn    `json:"lengthColumns"`
 	LapLengths           [][][]string   `json:"lapLengths"`
 	Route                sports.Route   `json:"route"`
+	Swim                 sports.Swim    `json:"swim"`
 }
 
 type detail struct {
@@ -204,6 +205,7 @@ func Show(r *web.Request) *web.Response {
 			sv.LapLengths[j] = rows(d.Lengths, sports.LengthSegments(ls))
 		}
 		sv.Route = sports.BuildRoute(a, s)
+		sv.Swim = sports.BuildSwim(a, s)
 		sessions = append(sessions, sv)
 	}
 

@@ -1,4 +1,11 @@
 import RouteMap from '../../components/RouteMap';
+import {
+    SwimHeartRateChart,
+    SwimLengthsChart,
+    SwimStrokeBreakdown,
+    SwimTimeline,
+    type Swim,
+} from '../../components/SwimCharts';
 import { Head, Link } from '@inertiajs/react';
 import { Fragment, useState } from 'react';
 
@@ -34,6 +41,7 @@ interface Session {
         points: [number, number][];
         gradients: RouteGradient[];
     };
+    swim: Swim;
 }
 
 interface RouteGradient {
@@ -148,202 +156,234 @@ export default function Show({ activity }: Props) {
                     </div>
                     <p className="mt-1 font-mono text-xs text-[#706f6c] dark:text-[#A1A09A]">{activity.id}</p>
 
-                    {activity.sessions.map((s, i) => (
-                        <section key={i} className="mt-6">
-                            {activity.sessions.length > 1 && (
-                                <h2 className="mb-3 flex items-center gap-3 text-lg font-medium">
-                                    <span className={badge(s.sport)}>{s.sport}</span>
-                                    {s.start}
-                                </h2>
-                            )}
-                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                                {s.metrics.map((m) => (
-                                    <div
-                                        key={m.key}
-                                        className="rounded-lg border border-[#e3e3e0] bg-white px-4 py-3 dark:border-[#3E3E3A] dark:bg-[#161615]"
-                                    >
-                                        <p className="text-xs tracking-wide text-[#706f6c] uppercase dark:text-[#A1A09A]">
-                                            {m.label}
-                                        </p>
-                                        <p className="mt-1 text-lg font-medium tabular-nums">{m.value}</p>
-                                    </div>
-                                ))}
-                            </div>
-
-                            {s.route.points.length > 1 && (
-                                <div className="mt-6">
-                                    <h3 className="text-lg font-medium">Map</h3>
-                                    <div className="relative z-0 isolate mt-3 overflow-hidden rounded-lg border border-[#e3e3e0] dark:border-[#3E3E3A]">
-                                        <RouteMap key={`${activity.id}-${i}`} route={s.route} />
-                                    </div>
-                                </div>
-                            )}
-
-                            {s.heartRateZones.length > 0 && (
-                                <div className="mt-6">
-                                    <h3 className="text-lg font-medium">Heart rate zones</h3>
-                                    <div className="mt-3 rounded-lg border border-[#e3e3e0] bg-white px-4 py-4 dark:border-[#3E3E3A] dark:bg-[#161615]">
-                                        <div className="space-y-2.5">
-                                            {s.heartRateZones.map((z) => (
-                                                <div key={z.zone} className="flex items-center gap-3 text-sm">
-                                                    <span className="w-14 shrink-0 font-medium whitespace-nowrap">
-                                                        Zone {z.zone}
-                                                    </span>
-                                                    <span className="w-24 shrink-0 tabular-nums whitespace-nowrap text-[#706f6c] dark:text-[#A1A09A]">
-                                                        {z.range}
-                                                    </span>
-                                                    <div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[#f0efec] dark:bg-[#232322]">
-                                                        <div
-                                                            className={`h-full rounded-full ${zoneColors[z.zone] ?? zoneColors[zoneColors.length - 1]}`}
-                                                            style={{
-                                                                width: `${z.percent > 0 ? Math.max(z.percent, 1) : 0}%`,
-                                                            }}
-                                                        />
-                                                    </div>
-                                                    <span className="w-16 shrink-0 text-right tabular-nums">
-                                                        {z.time}
-                                                    </span>
-                                                    <span className="w-14 shrink-0 text-right tabular-nums text-[#706f6c] dark:text-[#A1A09A]">
-                                                        {z.percent.toFixed(1)}%
-                                                    </span>
-                                                </div>
-                                            ))}
-                                        </div>
-                                        {s.heartRateZonesSource && (
-                                            <p className="mt-3 text-xs text-[#706f6c] dark:text-[#A1A09A]">
-                                                {s.heartRateZonesSource}
+                    {activity.sessions.map((s, i) => {
+                        const hasSwim = s.swim.lengths.length > 0;
+                        const hasSwimHr = s.swim.heartRate.length > 1;
+                        const hasZones = s.heartRateZones.length > 0;
+                        return (
+                            <section key={i} className="mt-6">
+                                {activity.sessions.length > 1 && (
+                                    <h2 className="mb-3 flex items-center gap-3 text-lg font-medium">
+                                        <span className={badge(s.sport)}>{s.sport}</span>
+                                        {s.start}
+                                    </h2>
+                                )}
+                                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                                    {s.metrics.map((m) => (
+                                        <div
+                                            key={m.key}
+                                            className="rounded-lg border border-[#e3e3e0] bg-white px-4 py-3 dark:border-[#3E3E3A] dark:bg-[#161615]"
+                                        >
+                                            <p className="text-xs tracking-wide text-[#706f6c] uppercase dark:text-[#A1A09A]">
+                                                {m.label}
                                             </p>
+                                            <p className="mt-1 text-lg font-medium tabular-nums">{m.value}</p>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {s.swim.intervals.length > 0 && (
+                                    <div className="mt-6">
+                                        <SwimTimeline swim={s.swim} />
+                                    </div>
+                                )}
+
+                                {hasSwim && (
+                                    <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+                                        <div className="lg:col-span-2">
+                                            <SwimLengthsChart swim={s.swim} />
+                                        </div>
+                                        <SwimStrokeBreakdown swim={s.swim} />
+                                    </div>
+                                )}
+
+                                {s.route.points.length > 1 && (
+                                    <div className="mt-6">
+                                        <h3 className="text-lg font-medium">Map</h3>
+                                        <div className="relative z-0 isolate mt-3 overflow-hidden rounded-lg border border-[#e3e3e0] dark:border-[#3E3E3A]">
+                                            <RouteMap key={`${activity.id}-${i}`} route={s.route} />
+                                        </div>
+                                    </div>
+                                )}
+
+                                {(hasSwimHr || hasZones) && (
+                                    <div
+                                        className={`mt-6 grid grid-cols-1 gap-6 ${hasSwimHr && hasZones ? 'lg:grid-cols-2' : ''}`}
+                                    >
+                                        <SwimHeartRateChart swim={s.swim} />
+                                        {hasZones && (
+                                            <div className="flex flex-col">
+                                                <h3 className="text-lg font-medium">Heart rate zones</h3>
+                                                <div className="mt-3 grow rounded-lg border border-[#e3e3e0] bg-white px-4 py-4 dark:border-[#3E3E3A] dark:bg-[#161615]">
+                                                    <div className="space-y-2.5">
+                                                        {s.heartRateZones.map((z) => (
+                                                            <div
+                                                                key={z.zone}
+                                                                className="flex items-center gap-3 text-sm"
+                                                            >
+                                                                <span className="w-14 shrink-0 font-medium whitespace-nowrap">
+                                                                    Zone {z.zone}
+                                                                </span>
+                                                                <span className="w-24 shrink-0 tabular-nums whitespace-nowrap text-[#706f6c] dark:text-[#A1A09A]">
+                                                                    {z.range}
+                                                                </span>
+                                                                <div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[#f0efec] dark:bg-[#232322]">
+                                                                    <div
+                                                                        className={`h-full rounded-full ${zoneColors[z.zone] ?? zoneColors[zoneColors.length - 1]}`}
+                                                                        style={{
+                                                                            width: `${z.percent > 0 ? Math.max(z.percent, 1) : 0}%`,
+                                                                        }}
+                                                                    />
+                                                                </div>
+                                                                <span className="w-16 shrink-0 text-right tabular-nums">
+                                                                    {z.time}
+                                                                </span>
+                                                                <span className="w-14 shrink-0 text-right tabular-nums text-[#706f6c] dark:text-[#A1A09A]">
+                                                                    {z.percent.toFixed(1)}%
+                                                                </span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                    {s.heartRateZonesSource && (
+                                                        <p className="mt-3 text-xs text-[#706f6c] dark:text-[#A1A09A]">
+                                                            {s.heartRateZonesSource}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </div>
                                         )}
                                     </div>
-                                </div>
-                            )}
+                                )}
 
-                            {s.laps.length > 0 && (
-                                <div className="mt-6">
-                                    <h3 className="text-lg font-medium">Laps</h3>
-                                    <div className="mt-3 overflow-x-auto rounded-lg border border-[#e3e3e0] bg-white dark:border-[#3E3E3A] dark:bg-[#161615]">
-                                        <table className="w-full min-w-[680px] text-sm">
-                                            <thead>
-                                                <tr className="border-b border-[#e3e3e0] text-left text-xs tracking-wide text-[#706f6c] uppercase dark:border-[#3E3E3A] dark:text-[#A1A09A]">
-                                                    <th className="px-4 py-3 font-medium">#</th>
-                                                    {s.lapColumns.map((c) => (
-                                                        <th
-                                                            key={c.key}
-                                                            className={`${c.key === 'start' ? 'px-4 py-2.5 whitespace-nowrap' : numeric} font-medium`}
-                                                        >
-                                                            {c.label}
-                                                        </th>
-                                                    ))}
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {s.laps.map((lap, j) => {
-                                                    const lengths = s.lapLengths[j] ?? [];
-                                                    const expandable = lengths.length > 0;
-                                                    const key = `${i}-${j}`;
-                                                    const open = expanded.has(key);
-                                                    return (
-                                                        <Fragment key={j}>
-                                                            <tr
-                                                                onClick={expandable ? () => toggleLap(key) : undefined}
-                                                                className={`border-b border-[#e3e3e0] last:border-0 odd:bg-[#FDFDFC] even:bg-white hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:odd:bg-[#161615] dark:even:bg-[#1a1a19] dark:hover:bg-[#232322] ${expandable ? 'cursor-pointer' : ''}`}
+                                {s.laps.length > 0 && (
+                                    <div className="mt-6">
+                                        <h3 className="text-lg font-medium">Laps</h3>
+                                        <div className="mt-3 overflow-x-auto rounded-lg border border-[#e3e3e0] bg-white dark:border-[#3E3E3A] dark:bg-[#161615]">
+                                            <table className="w-full min-w-[680px] text-sm">
+                                                <thead>
+                                                    <tr className="border-b border-[#e3e3e0] text-left text-xs tracking-wide text-[#706f6c] uppercase dark:border-[#3E3E3A] dark:text-[#A1A09A]">
+                                                        <th className="px-4 py-3 font-medium">#</th>
+                                                        {s.lapColumns.map((c) => (
+                                                            <th
+                                                                key={c.key}
+                                                                className={`${c.key === 'start' ? 'px-4 py-2.5 whitespace-nowrap' : numeric} font-medium`}
                                                             >
-                                                                <td className="px-4 py-2.5">
-                                                                    <span className="flex items-center gap-1.5">
-                                                                        {expandable ? (
-                                                                            <button
-                                                                                type="button"
-                                                                                aria-expanded={open}
-                                                                                aria-label={`Toggle lengths for lap ${j + 1}`}
-                                                                                onClick={(e) => {
-                                                                                    e.stopPropagation();
-                                                                                    toggleLap(key);
-                                                                                }}
-                                                                                className="flex w-2.5 text-[#706f6c] hover:text-[#1b1b18] dark:text-[#A1A09A] dark:hover:text-[#EDEDEC]"
-                                                                            >
-                                                                                <svg
-                                                                                    viewBox="0 0 8 8"
-                                                                                    className={`h-2.5 w-2.5 transition-transform ${open ? 'rotate-90' : ''}`}
-                                                                                    fill="currentColor"
+                                                                {c.label}
+                                                            </th>
+                                                        ))}
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {s.laps.map((lap, j) => {
+                                                        const lengths = s.lapLengths[j] ?? [];
+                                                        const expandable = lengths.length > 0;
+                                                        const key = `${i}-${j}`;
+                                                        const open = expanded.has(key);
+                                                        return (
+                                                            <Fragment key={j}>
+                                                                <tr
+                                                                    onClick={
+                                                                        expandable ? () => toggleLap(key) : undefined
+                                                                    }
+                                                                    className={`border-b border-[#e3e3e0] last:border-0 odd:bg-[#FDFDFC] even:bg-white hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:odd:bg-[#161615] dark:even:bg-[#1a1a19] dark:hover:bg-[#232322] ${expandable ? 'cursor-pointer' : ''}`}
+                                                                >
+                                                                    <td className="px-4 py-2.5">
+                                                                        <span className="flex items-center gap-1.5">
+                                                                            {expandable ? (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    aria-expanded={open}
+                                                                                    aria-label={`Toggle lengths for lap ${j + 1}`}
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        toggleLap(key);
+                                                                                    }}
+                                                                                    className="flex w-2.5 text-[#706f6c] hover:text-[#1b1b18] dark:text-[#A1A09A] dark:hover:text-[#EDEDEC]"
                                                                                 >
-                                                                                    <path d="M1 0l6 4-6 4z" />
-                                                                                </svg>
-                                                                            </button>
-                                                                        ) : (
-                                                                            <span aria-hidden className="w-2.5" />
-                                                                        )}
-                                                                        {j + 1}
-                                                                    </span>
-                                                                </td>
-                                                                {lap.map((cell, k) => (
-                                                                    <td
-                                                                        key={k}
-                                                                        className={
-                                                                            s.lapColumns[k].key === 'start'
-                                                                                ? 'px-4 py-2.5 whitespace-nowrap'
-                                                                                : numeric
-                                                                        }
-                                                                    >
-                                                                        {cell}
-                                                                    </td>
-                                                                ))}
-                                                            </tr>
-                                                            {open && (
-                                                                <tr className="border-b border-[#e3e3e0] bg-[#f6f6f4] dark:border-[#3E3E3A] dark:bg-[#1a1a19]">
-                                                                    <td
-                                                                        colSpan={s.lapColumns.length + 1}
-                                                                        className="px-4 py-3"
-                                                                    >
-                                                                        <table className="w-full text-sm">
-                                                                            <thead>
-                                                                                <tr className="border-b border-[#e3e3e0] text-left text-xs tracking-wide text-[#706f6c] uppercase dark:border-[#3E3E3A] dark:text-[#A1A09A]">
-                                                                                    <th className="px-4 py-2 font-medium">
-                                                                                        #
-                                                                                    </th>
-                                                                                    {s.lengthColumns.map((c) => (
-                                                                                        <th
-                                                                                            key={c.key}
-                                                                                            className={`${numeric} font-medium`}
-                                                                                        >
-                                                                                            {c.label}
-                                                                                        </th>
-                                                                                    ))}
-                                                                                </tr>
-                                                                            </thead>
-                                                                            <tbody>
-                                                                                {lengths.map((len, n) => (
-                                                                                    <tr
-                                                                                        key={n}
-                                                                                        className={`border-b border-[#e3e3e0] last:border-0 dark:border-[#3E3E3A] ${len[0] === 'Rest' ? 'text-[#A1A09A] dark:text-[#706f6c]' : ''}`}
+                                                                                    <svg
+                                                                                        viewBox="0 0 8 8"
+                                                                                        className={`h-2.5 w-2.5 transition-transform ${open ? 'rotate-90' : ''}`}
+                                                                                        fill="currentColor"
                                                                                     >
-                                                                                        <td className="px-4 py-1.5">
-                                                                                            {n + 1}
-                                                                                        </td>
-                                                                                        {len.map((cell, k) => (
-                                                                                            <td
-                                                                                                key={k}
-                                                                                                className={`${numeric} py-1.5`}
+                                                                                        <path d="M1 0l6 4-6 4z" />
+                                                                                    </svg>
+                                                                                </button>
+                                                                            ) : (
+                                                                                <span aria-hidden className="w-2.5" />
+                                                                            )}
+                                                                            {j + 1}
+                                                                        </span>
+                                                                    </td>
+                                                                    {lap.map((cell, k) => (
+                                                                        <td
+                                                                            key={k}
+                                                                            className={
+                                                                                s.lapColumns[k].key === 'start'
+                                                                                    ? 'px-4 py-2.5 whitespace-nowrap'
+                                                                                    : numeric
+                                                                            }
+                                                                        >
+                                                                            {cell}
+                                                                        </td>
+                                                                    ))}
+                                                                </tr>
+                                                                {open && (
+                                                                    <tr className="border-b border-[#e3e3e0] bg-[#f6f6f4] dark:border-[#3E3E3A] dark:bg-[#1a1a19]">
+                                                                        <td
+                                                                            colSpan={s.lapColumns.length + 1}
+                                                                            className="px-4 py-3"
+                                                                        >
+                                                                            <table className="w-full text-sm">
+                                                                                <thead>
+                                                                                    <tr className="border-b border-[#e3e3e0] text-left text-xs tracking-wide text-[#706f6c] uppercase dark:border-[#3E3E3A] dark:text-[#A1A09A]">
+                                                                                        <th className="px-4 py-2 font-medium">
+                                                                                            #
+                                                                                        </th>
+                                                                                        {s.lengthColumns.map((c) => (
+                                                                                            <th
+                                                                                                key={c.key}
+                                                                                                className={`${numeric} font-medium`}
                                                                                             >
-                                                                                                {cell}
-                                                                                            </td>
+                                                                                                {c.label}
+                                                                                            </th>
                                                                                         ))}
                                                                                     </tr>
-                                                                                ))}
-                                                                            </tbody>
-                                                                        </table>
-                                                                    </td>
-                                                                </tr>
-                                                            )}
-                                                        </Fragment>
-                                                    );
-                                                })}
-                                            </tbody>
-                                        </table>
+                                                                                </thead>
+                                                                                <tbody>
+                                                                                    {lengths.map((len, n) => (
+                                                                                        <tr
+                                                                                            key={n}
+                                                                                            className={`border-b border-[#e3e3e0] last:border-0 dark:border-[#3E3E3A] ${len[0] === 'Rest' ? 'text-[#A1A09A] dark:text-[#706f6c]' : ''}`}
+                                                                                        >
+                                                                                            <td className="px-4 py-1.5">
+                                                                                                {n + 1}
+                                                                                            </td>
+                                                                                            {len.map((cell, k) => (
+                                                                                                <td
+                                                                                                    key={k}
+                                                                                                    className={`${numeric} py-1.5`}
+                                                                                                >
+                                                                                                    {cell}
+                                                                                                </td>
+                                                                                            ))}
+                                                                                        </tr>
+                                                                                    ))}
+                                                                                </tbody>
+                                                                            </table>
+                                                                        </td>
+                                                                    </tr>
+                                                                )}
+                                                            </Fragment>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
                                     </div>
-                                </div>
-                            )}
-                        </section>
-                    ))}
+                                )}
+                            </section>
+                        );
+                    })}
                 </main>
             </div>
         </>

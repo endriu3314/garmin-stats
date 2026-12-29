@@ -87,6 +87,9 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.route.gradients.4.key", "power").
 		AssertPropMissing("activity.sessions.0.route.gradients.5").
 		AssertProp("activity.sessions.0.route.gradients.0.values.0", 10.8).
+		AssertProp("activity.sessions.0.swim.lengths", []string{}).
+		AssertProp("activity.sessions.0.swim.intervals", []string{}).
+		AssertProp("activity.sessions.0.swim.strokes", []string{}).
 		AssertPropMissing("activity.sessions.0.laps.1")
 
 	client.Get("/activities/swim").
@@ -111,7 +114,39 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.lapLengths.1", []string{}).
 		AssertPropMissing("activity.sessions.0.lapLengths.0.4").
 		AssertProp("activity.sessions.0.route.points", []string{}).
-		AssertProp("activity.sessions.0.route.gradients", []string{})
+		AssertProp("activity.sessions.0.route.gradients", []string{}).
+		AssertProp("activity.sessions.0.swim.lengths.0.index", 1).
+		AssertProp("activity.sessions.0.swim.lengths.0.lap", 1).
+		AssertProp("activity.sessions.0.swim.lengths.0.start", 0.0).
+		AssertProp("activity.sessions.0.swim.lengths.0.duration", 40.0).
+		AssertProp("activity.sessions.0.swim.lengths.0.pace", 111.1).
+		AssertProp("activity.sessions.0.swim.lengths.0.strokes", 11).
+		AssertProp("activity.sessions.0.swim.lengths.0.swolf", 51).
+		AssertProp("activity.sessions.0.swim.lengths.0.stroke", "freestyle").
+		AssertProp("activity.sessions.0.swim.lengths.2.stroke", "drill").
+		AssertProp("activity.sessions.0.swim.lengths.4.swolf", 0).
+		AssertProp("activity.sessions.0.swim.lengths.5.index", 6).
+		AssertPropMissing("activity.sessions.0.swim.lengths.6").
+		AssertProp("activity.sessions.0.swim.intervals.0.rest", false).
+		AssertProp("activity.sessions.0.swim.intervals.0.stroke", "freestyle").
+		AssertProp("activity.sessions.0.swim.intervals.0.duration", 87.0).
+		AssertProp("activity.sessions.0.swim.intervals.1.rest", true).
+		AssertProp("activity.sessions.0.swim.intervals.1.duration", 40.0).
+		AssertProp("activity.sessions.0.swim.intervals.2.stroke", "drill").
+		AssertProp("activity.sessions.0.swim.intervals.3.rest", true).
+		AssertProp("activity.sessions.0.swim.intervals.3.duration", 440.0).
+		AssertProp("activity.sessions.0.swim.intervals.4.stroke", "freestyle").
+		AssertProp("activity.sessions.0.swim.intervals.5.rest", true).
+		AssertProp("activity.sessions.0.swim.intervals.5.stroke", "").
+		AssertProp("activity.sessions.0.swim.intervals.6.stroke", "freestyle").
+		AssertPropMissing("activity.sessions.0.swim.intervals.7").
+		AssertProp("activity.sessions.0.swim.heartRate", []string{}).
+		AssertProp("activity.sessions.0.swim.strokes.0.stroke", "freestyle").
+		AssertProp("activity.sessions.0.swim.strokes.0.lengths", 5).
+		AssertProp("activity.sessions.0.swim.strokes.0.distance", 125.0).
+		AssertProp("activity.sessions.0.swim.strokes.1.stroke", "drill").
+		AssertProp("activity.sessions.0.swim.strokes.1.distance", 25.0).
+		AssertPropMissing("activity.sessions.0.swim.strokes.2")
 
 	client.Get("/activities/missing").AssertNotFound()
 	client.Get("/activities/..%2F.env").AssertNotFound()
