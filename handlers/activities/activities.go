@@ -18,17 +18,20 @@ import (
 )
 
 type activity struct {
-	ID           string `json:"id"`
-	File         string `json:"file"`
-	Sport        string `json:"sport"`
-	Start        string `json:"start"`
-	Duration     string `json:"duration"`
-	Distance     string `json:"distance"`
-	Pace         string `json:"pace"`
-	Swolf        string `json:"swolf"`
-	AvgHeartRate int    `json:"avgHeartRate"`
-	MaxHeartRate int    `json:"maxHeartRate"`
-	Calories     int    `json:"calories"`
+	ID              string  `json:"id"`
+	File            string  `json:"file"`
+	Sport           string  `json:"sport"`
+	Start           string  `json:"start"`
+	Duration        string  `json:"duration"`
+	Distance        string  `json:"distance"`
+	Pace            string  `json:"pace"`
+	Swolf           string  `json:"swolf"`
+	AvgHeartRate    int     `json:"avgHeartRate"`
+	MaxHeartRate    int     `json:"maxHeartRate"`
+	Calories        int     `json:"calories"`
+	StartedAt       string  `json:"startedAt"`
+	DurationSeconds int     `json:"durationSeconds"`
+	DistanceMeters  float64 `json:"distanceMeters"`
 }
 
 type skippedFile struct {
@@ -82,17 +85,20 @@ func Index(r *web.Request) *web.Response {
 		seg := sports.SessionSegment(s.Activity, s.Session)
 		d := sports.For(s.Session.Sport)
 		rows = append(rows, activity{
-			ID:           s.ID,
-			File:         s.File,
-			Sport:        s.Session.Sport.String(),
-			Start:        s.Session.StartTime.UTC().Format("2006-01-02 15:04"),
-			Duration:     s.Session.TimerTime.Round(time.Second).String(),
-			Distance:     metricOr(d, seg, "distance", "-"),
-			Pace:         metricOr(d, seg, "pace", "-"),
-			Swolf:        metricOr(d, seg, "swolf", ""),
-			AvgHeartRate: int(s.Session.AvgHeartRate),
-			MaxHeartRate: int(s.Session.MaxHeartRate),
-			Calories:     int(s.Session.Calories),
+			ID:              s.ID,
+			File:            s.File,
+			Sport:           s.Session.Sport.String(),
+			Start:           s.Session.StartTime.UTC().Format("2006-01-02 15:04"),
+			Duration:        s.Session.TimerTime.Round(time.Second).String(),
+			Distance:        metricOr(d, seg, "distance", "-"),
+			Pace:            metricOr(d, seg, "pace", "-"),
+			Swolf:           metricOr(d, seg, "swolf", ""),
+			AvgHeartRate:    int(s.Session.AvgHeartRate),
+			MaxHeartRate:    int(s.Session.MaxHeartRate),
+			Calories:        int(s.Session.Calories),
+			StartedAt:       s.Session.StartTime.UTC().Format(time.RFC3339),
+			DurationSeconds: int(s.Session.TimerTime.Round(time.Second).Seconds()),
+			DistanceMeters:  math.Round(s.Session.Distance),
 		})
 	}
 	skipped := make([]skippedFile, 0, len(failures))

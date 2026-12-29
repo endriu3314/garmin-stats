@@ -37,11 +37,17 @@ func TestActivitiesIndex(t *testing.T) {
 		AssertProp("activities.0.distance", "10.50 km").
 		AssertProp("activities.0.pace", "10.6 km/h").
 		AssertProp("activities.0.swolf", "").
+		AssertProp("activities.0.startedAt", "2024-11-08T11:33:20Z").
+		AssertProp("activities.0.durationSeconds", 3500).
+		AssertProp("activities.0.distanceMeters", 10500.0).
 		AssertProp("activities.1.id", "swim").
 		AssertProp("activities.1.sport", "swimming").
 		AssertProp("activities.1.distance", "1250 m").
 		AssertProp("activities.1.pace", "1:40 /100m").
 		AssertProp("activities.1.swolf", "51").
+		AssertProp("activities.1.startedAt", "2024-11-08T11:33:20Z").
+		AssertProp("activities.1.durationSeconds", 1700).
+		AssertProp("activities.1.distanceMeters", 1250.0).
 		AssertPropMissing("activities.2").
 		AssertProp("skipped.0.file", "broken.fit")
 }
