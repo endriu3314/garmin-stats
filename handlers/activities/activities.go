@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"time"
 
 	"go.laravel.com/inertia"
@@ -67,6 +68,9 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	slices.SortStableFunc(sessions, func(a, b actions.ActivitySession) int {
+		return b.Session.StartTime.Compare(a.Session.StartTime)
+	})
 
 	rows := make([]activity, 0, len(sessions))
 	for _, s := range sessions {
