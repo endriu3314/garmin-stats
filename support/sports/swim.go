@@ -27,8 +27,8 @@ type SwimInterval struct {
 }
 
 type SwimHeartRate struct {
-	T   float64 `json:"t"` // seconds from session start
-	Bpm int     `json:"bpm"`
+	T   float64  `json:"t"` // seconds from session start
+	Bpm *float64 `json:"bpm"`
 }
 
 type SwimStrokeTotal struct {
@@ -136,21 +136,14 @@ func BuildSwim(a fit.Activity, s fit.Session) Swim {
 		prevEnd = l.StartTime.Add(l.ElapsedTime)
 	}
 
-	for _, r := range a.SessionRecords(s) {
-		if r.HeartRate > 0 {
+	hr := buildSeries(a.SessionRecords(s), s.StartTime, []Gradient{gradientHeartRate})
+	if len(hr.Channels) > 0 {
+		for i, bpm := range hr.Channels[0].Values {
 			swim.HeartRate = append(swim.HeartRate, SwimHeartRate{
-				T:   r.Timestamp.Sub(s.StartTime).Seconds(),
-				Bpm: int(r.HeartRate),
+				T:   hr.Time[i],
+				Bpm: bpm,
 			})
 		}
-	}
-	if len(swim.HeartRate) > 600 {
-		hr := make([]SwimHeartRate, 0, 600)
-		step := float64(len(swim.HeartRate)-1) / 599
-		for i := 0; i < 600; i++ {
-			hr = append(hr, swim.HeartRate[int(math.Round(float64(i)*step))])
-		}
-		swim.HeartRate = hr
 	}
 
 	for _, t := range totals {

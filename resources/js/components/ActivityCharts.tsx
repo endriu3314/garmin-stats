@@ -121,6 +121,9 @@ export default function ActivityCharts({ series }: { series: Series }) {
                     const extreme = c.invert ? present[0] : present[present.length - 1];
                     const color = COLORS[c.key] ?? '#0ea5e9';
                     const area = AREA_CHANNELS.has(c.key);
+                    const hasIsolatedPoint = c.values.some(
+                        (value, index) => value != null && c.values[index - 1] == null && c.values[index + 1] == null,
+                    );
                     const Chart = area ? AreaChart : LineChart;
                     return (
                         <div key={c.key} className={hasDistance || i > 0 ? 'mt-3' : ''}>
@@ -172,7 +175,6 @@ export default function ActivityCharts({ series }: { series: Series }) {
                                                 fill={color}
                                                 fillOpacity={0.2}
                                                 dot={false}
-                                                connectNulls
                                                 isAnimationActive={false}
                                             />
                                         ) : (
@@ -181,8 +183,7 @@ export default function ActivityCharts({ series }: { series: Series }) {
                                                 dataKey={c.key}
                                                 stroke={color}
                                                 strokeWidth={1.5}
-                                                dot={present.length === 1 ? { r: 2 } : false}
-                                                connectNulls
+                                                dot={hasIsolatedPoint ? { r: 2 } : false}
                                                 isAnimationActive={false}
                                             />
                                         )}

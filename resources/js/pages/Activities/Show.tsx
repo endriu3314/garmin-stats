@@ -1,6 +1,7 @@
 import ActivityCharts, { type Series } from '../../components/ActivityCharts';
 import RouteMap from '../../components/RouteMap';
 import {
+    hasSwimHeartRate,
     SwimHeartRateChart,
     SwimLengthsChart,
     SwimStrokeBreakdown,
@@ -212,7 +213,7 @@ export default function Show({ activity }: Props) {
 
                     {activity.sessions.map((s, i) => {
                         const hasSwim = s.swim.lengths.length > 0;
-                        const hasSwimHr = s.swim.heartRate.length > 1;
+                        const hasSwimHr = hasSwimHeartRate(s.swim);
                         const hasZones = s.heartRateZones.length > 0;
                         return (
                             <section key={i} className="mt-6">
