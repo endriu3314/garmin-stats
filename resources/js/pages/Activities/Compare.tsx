@@ -114,13 +114,22 @@ function CompareZones({ left, right }: { left: HeartRateZone[]; right: HeartRate
     );
 }
 
+function comparisonColumns<T extends { key: string; label: string }>(left: T[], right: T[]) {
+    return unionKeys(left, right, (c) => c.key).map(({ key, label }) => {
+        const a = left.findIndex((c) => c.key === key);
+        const b = right.findIndex((c) => c.key === key);
+        const labelB = right[b]?.label;
+        return {
+            key,
+            label: a >= 0 && labelB !== undefined && label !== labelB ? `${label} / ${labelB}` : label,
+            a,
+            b,
+        };
+    });
+}
+
 function CompareLaps({ left, right }: { left: ActivitySession; right: ActivitySession }) {
-    const columns = unionKeys(left.lapColumns, right.lapColumns, (c) => c.key).map(({ key, label }) => ({
-        key,
-        label,
-        a: left.lapColumns.findIndex((c) => c.key === key),
-        b: right.lapColumns.findIndex((c) => c.key === key),
-    }));
+    const columns = comparisonColumns(left.lapColumns, right.lapColumns);
 
     return (
         <section className="flex flex-col gap-3">
@@ -185,10 +194,10 @@ function CompareLaps({ left, right }: { left: ActivitySession; right: ActivitySe
 }
 
 function CompareSessions({ left, right }: { left: ActivitySession; right: ActivitySession }) {
-    const summary = unionKeys(left.metrics, right.metrics, (m) => m.key).map(({ key, label }) => ({
+    const summary = comparisonColumns(left.metrics, right.metrics).map(({ key, label, a, b }) => ({
         key,
         label,
-        values: [left, right].map((session) => session.metrics.find((metric) => metric.key === key)?.value),
+        values: [left.metrics[a]?.value, right.metrics[b]?.value],
     }));
     const strokes = unionKeys(left.swim.strokes, right.swim.strokes, (s) => s.stroke).map(({ stroke }) => ({
         key: stroke,
