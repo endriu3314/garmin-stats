@@ -233,38 +233,44 @@ function CompareSessions({ left, right }: { left: ActivitySession; right: Activi
     );
 }
 
-function useSessionIndex(workout: ActivityDetail | null) {
-    const id = workout?.id;
-    const [selection, setSelection] = useState({ id, index: 0 });
-    if (id !== selection.id) {
-        setSelection({ id, index: 0 });
-    }
-    const index = id === selection.id && selection.index < (workout?.sessions.length ?? 0) ? selection.index : 0;
-    return { index, select: (index: number) => setSelection({ id, index }) };
+interface SessionSelection {
+    id: string;
+    index: number;
+}
+
+function sessionIndex(workout: ActivityDetail | null, selection: SessionSelection): number {
+    return workout?.id === selection.id && selection.index < workout.sessions.length ? selection.index : 0;
 }
 
 export default function Compare({ activities, left, right }: Props) {
-    const [loading, setLoading] = useState(false);
-    const sessionA = useSessionIndex(left);
-    const sessionB = useSessionIndex(right);
     const a = left?.id ?? '';
     const b = right?.id ?? '';
+    const [selections, setSelections] = useState({ a: { id: a, index: 0 }, b: { id: b, index: 0 } });
+    const [pending, setPending] = useState<typeof selections | null>(null);
+    const loading = pending !== null;
+    const active = pending?.a.id === a && pending.b.id === b ? pending : selections;
+    const indexA = sessionIndex(left, active.a);
+    const indexB = sessionIndex(right, active.b);
     const options = unionKeys(activities, [], (activity) => activity.id);
-    const visit = (a: string, b: string) => {
+    const visit = (nextA: string, nextB: string, legA = nextA === a ? indexA : 0, legB = nextB === b ? indexB : 0) => {
+        const next = { a: { id: nextA, index: legA }, b: { id: nextB, index: legB } };
         router.get(
             '/compare',
-            { ...(a && { a }), ...(b && { b }) },
+            { ...(nextA && { a: nextA }), ...(nextB && { b: nextB }) },
             {
                 preserveState: true,
                 replace: true,
                 preserveScroll: true,
-                onStart: () => setLoading(true),
-                onFinish: () => setLoading(false),
+                onStart: () => setPending(next),
+                onSuccess: () => {
+                    setSelections(next);
+                },
+                onFinish: () => setPending(null),
             },
         );
     };
-    const selectedA = left?.sessions[sessionA.index];
-    const selectedB = right?.sessions[sessionB.index];
+    const selectedA = left?.sessions[indexA];
+    const selectedB = right?.sessions[indexB];
 
     return (
         <>
@@ -285,8 +291,8 @@ export default function Compare({ activities, left, right }: Props) {
                             const id = key === 'a' ? a : b;
                             const other = key === 'a' ? b : a;
                             const sessions = (key === 'a' ? left : right)?.sessions ?? [];
-                            const selection = key === 'a' ? sessionA : sessionB;
-                            const selected = sessions[selection.index];
+                            const index = key === 'a' ? indexA : indexB;
+                            const selected = sessions[index];
                             return (
                                 <div
                                     key={key}
@@ -331,9 +337,15 @@ export default function Compare({ activities, left, right }: Props) {
                                             <select
                                                 aria-label={`${label} session`}
                                                 className={`${button} max-w-full text-xs`}
-                                                value={selection.index}
+                                                value={index}
                                                 disabled={loading}
-                                                onChange={(event) => selection.select(Number(event.target.value))}
+                                                onChange={(event) => {
+                                                    const index = Number(event.target.value);
+                                                    setSelections((previous) => ({
+                                                        ...previous,
+                                                        [key]: { id, index },
+                                                    }));
+                                                }}
                                             >
                                                 {sessions.map((session, i) => (
                                                     <option key={i} value={i}>
@@ -367,7 +379,7 @@ export default function Compare({ activities, left, right }: Props) {
                             type="button"
                             className={`${button} justify-self-start sm:mt-7 sm:self-start`}
                             disabled={loading || (!a && !b)}
-                            onClick={() => visit(b, a)}
+                            onClick={() => visit(b, a, indexB, indexA)}
                         >
                             Swap
                         </button>
