@@ -46,6 +46,185 @@ func TestBuildSeriesDownsamples(t *testing.T) {
 	if got := *series.Channels[0].Values[0]; got != 5.4 {
 		t.Errorf("speed[0] = %v, want 5.4 km/h (mean of 1, 2 m/s)", got)
 	}
+	// Full-resolution stats across speeds 1..1200 m/s (3.6..4320 km/h) when session summary has none.
+	if got := series.Channels[0].Avg; got != 2161.8 {
+		t.Errorf("speed avg = %v, want 2161.8 km/h", got)
+	}
+	if got := series.Channels[0].Max; got != 4320 {
+		t.Errorf("speed max = %v, want 4320 km/h (full-resolution peak, not bucket mean)", got)
+	}
+}
+
+func TestBuildSeriesFullResolutionStatsWithSpikesAndMissingValues(t *testing.T) {
+	start := time.Unix(1700000000, 0).UTC()
+	a := fit.Activity{
+		Sessions: []fit.Session{{
+			Sport:   fit.SportCycling,
+			Summary: fit.Summary{StartTime: start, ElapsedTime: 2400 * time.Second},
+		}},
+	}
+	// 1200 records downsampled into 600 points with a lone elevation peak in record 0
+	// and two unequal heart-rate runs so bucket averaging both hides the peak and skews the average.
+	for i := 0; i < 1200; i++ {
+		r := fit.Record{
+			Timestamp:   start.Add(time.Duration(2*i) * time.Second),
+			HasAltitude: true,
+			Altitude:    100,
+			Speed:       5,
+		}
+		if i == 0 {
+			r.Altitude = 250 // run 0 (records 0..2) averages to 150, but full-resolution max is 250
+		}
+		if i < 3 {
+			r.HeartRate = 100 // 3 samples collapsed into 1 bucket (mean 100)
+		} else if i == 5 {
+			r.HeartRate = 190 // 1 sample in its own bucket (bucket mean would be (100+190)/2 = 145; true mean is (300+190)/4 = 122.5 -> 123)
+		}
+		a.Records = append(a.Records, r)
+	}
+
+	series := sports.BuildSeries(a, a.Sessions[0])
+	byKey := map[string]sports.SeriesChannel{}
+	for _, ch := range series.Channels {
+		byKey[ch.Key] = ch
+	}
+
+	elev := byKey["elevation"]
+	if got := *elev.Values[0]; got != 150 {
+		t.Errorf("elevation bucket[0] = %v, want 150", got)
+	}
+	if elev.Max != 250 {
+		t.Errorf("elevation max = %v, want 250 (un-averaged peak)", elev.Max)
+	}
+	if elev.Avg != 100 {
+		t.Errorf("elevation avg = %v, want 100", elev.Avg)
+	}
+
+	hr := byKey["heartRate"]
+	if hr.Avg != 123 {
+		t.Errorf("heartRate avg = %v, want 123 (record-weighted mean, not bucket mean)", hr.Avg)
+	}
+	if hr.Max != 190 {
+		t.Errorf("heartRate max = %v, want 190", hr.Max)
+	}
+}
+
+func TestBuildSeriesUsesSessionSummaryStats(t *testing.T) {
+	start := time.Unix(1700000000, 0).UTC()
+	cycling := fit.Activity{
+		Sessions: []fit.Session{{
+			Sport: fit.SportCycling,
+			Summary: fit.Summary{
+				StartTime:    start,
+				ElapsedTime:  60 * time.Second,
+				AvgSpeed:     10, // 36.0 km/h
+				MaxSpeed:     15, // 54.0 km/h
+				AvgHeartRate: 145,
+				MaxHeartRate: 182,
+				AvgCadence:   88,
+				MaxCadence:   104,
+				AvgPower:     220,
+				MaxPower:     510,
+				HasAvgPower:  true,
+				HasMaxPower:  true,
+			},
+		}},
+		Records: []fit.Record{
+			{Timestamp: start, Speed: 8, HeartRate: 130, Cadence: 80, Power: 200, HasPower: true, HasAltitude: true, Altitude: 100},
+			{Timestamp: start.Add(10 * time.Second), Speed: 12, HeartRate: 150, Cadence: 90, Power: 300, HasPower: true, HasAltitude: true, Altitude: 140},
+		},
+	}
+
+	series := sports.BuildSeries(cycling, cycling.Sessions[0])
+	want := map[string][2]float64{
+		"speed":     {36, 54},
+		"heartRate": {145, 182},
+		"elevation": {120, 140}, // no session summary; computed from records
+		"cadence":   {88, 104},
+		"power":     {220, 510},
+	}
+	for _, ch := range series.Channels {
+		w, ok := want[ch.Key]
+		if !ok {
+			t.Fatalf("unexpected channel %q", ch.Key)
+		}
+		if ch.Avg != w[0] || ch.Max != w[1] {
+			t.Errorf("%s stats = (avg %v, max %v), want (%v, %v)", ch.Key, ch.Avg, ch.Max, w[0], w[1])
+		}
+	}
+}
+
+func TestBuildSeriesPaceInvertedStats(t *testing.T) {
+	start := time.Unix(1700000000, 0).UTC()
+	records := make([]fit.Record, 0, 1200)
+	for i := 0; i < 1200; i++ {
+		speed := 2.5 // 400 s/km
+		if i == 0 {
+			speed = 5.0 // 200 s/km sprint hidden in bucket 0
+		}
+		records = append(records, fit.Record{
+			Timestamp: start.Add(time.Duration(i) * time.Second),
+			Speed:     speed,
+			Cadence:   80,
+		})
+	}
+
+	// Without session summary: best pace comes from full-resolution record minimum.
+	noSummary := fit.Activity{
+		Sessions: []fit.Session{{
+			Sport:   fit.SportRunning,
+			Summary: fit.Summary{StartTime: start, ElapsedTime: 1200 * time.Second},
+		}},
+		Records: records,
+	}
+	s1 := sports.BuildSeries(noSummary, noSummary.Sessions[0])
+	if s1.Channels[0].Key != "pace" || !s1.Channels[0].Invert {
+		t.Fatalf("channel 0 = %+v, want inverted pace", s1.Channels[0])
+	}
+	if s1.Channels[0].Max != 200 {
+		t.Errorf("pace best without summary = %v, want 200 s/km", s1.Channels[0].Max)
+	}
+
+	// With session summary: uses session AvgSpeed/MaxSpeed and 2x spm cadence.
+	withSummary := fit.Activity{
+		Sessions: []fit.Session{{
+			Sport: fit.SportRunning,
+			Summary: fit.Summary{
+				StartTime:   start,
+				ElapsedTime: 1200 * time.Second,
+				AvgSpeed:    3.125, // 320 s/km
+				MaxSpeed:    4.0,   // 250 s/km
+				AvgCadence:  85,    // 170 spm
+				MaxCadence:  96,    // 192 spm
+			},
+		}},
+		Records: records,
+	}
+	s2 := sports.BuildSeries(withSummary, withSummary.Sessions[0])
+	if s2.Channels[0].Avg != 320 || s2.Channels[0].Max != 250 {
+		t.Errorf("pace stats with summary = (%v, %v), want (320, 250)", s2.Channels[0].Avg, s2.Channels[0].Max)
+	}
+	if s2.Channels[1].Key != "cadence" || s2.Channels[1].Avg != 170 || s2.Channels[1].Max != 192 {
+		t.Errorf("running cadence stats = (%v, %v), want (170, 192)", s2.Channels[1].Avg, s2.Channels[1].Max)
+	}
+
+	// Avoid double rounding: 1000 / 2.813 = 355.492... must round to 355 (5:55), not 355.5 -> 5:56.
+	rounding := fit.Activity{
+		Sessions: []fit.Session{{
+			Sport: fit.SportRunning,
+			Summary: fit.Summary{
+				StartTime:   start,
+				ElapsedTime: 10 * time.Second,
+				AvgSpeed:    2.813,
+				MaxSpeed:    2.813,
+			},
+		}},
+		Records: []fit.Record{{Timestamp: start, Speed: 2.813}},
+	}
+	s3 := sports.BuildSeries(rounding, rounding.Sessions[0])
+	if s3.Channels[0].Avg != 355 || s3.Channels[0].Max != 355 {
+		t.Errorf("pace stats for 2.813 m/s = (%v, %v), want (355, 355)", s3.Channels[0].Avg, s3.Channels[0].Max)
+	}
 }
 
 func TestBuildSeriesMissingCyclingSpeed(t *testing.T) {
@@ -146,5 +325,30 @@ func TestBuildSeriesEmptySession(t *testing.T) {
 	series := sports.BuildSeries(fit.Activity{}, fit.Session{Sport: fit.SportCycling})
 	if len(series.Time) != 0 || len(series.Distance) != 0 || len(series.Channels) != 0 {
 		t.Errorf("series = %+v, want no points or channels", series)
+	}
+}
+
+func TestLapStatsUsesFullResolutionRecordsWithinLap(t *testing.T) {
+	start := time.Unix(1700000000, 0).UTC()
+	records := []fit.Record{
+		{Timestamp: start, HeartRate: 190},
+		{Timestamp: start.Add(10 * time.Second), HeartRate: 120},
+		{Timestamp: start.Add(11 * time.Second), HeartRate: 160},
+		{Timestamp: start.Add(20 * time.Second), HeartRate: 200},
+	}
+	lap := fit.Summary{StartTime: start.Add(10 * time.Second), ElapsedTime: 10 * time.Second}
+
+	stats := sports.LapStats(fit.SportCycling, records, lap)
+	if got := stats["heartRate"]; got != (sports.ChannelStats{Avg: 140, Max: 160}) {
+		t.Errorf("heart rate from records = %+v, want avg 140, max 160", got)
+	}
+	if _, ok := stats["power"]; ok {
+		t.Errorf("stats = %+v, want no power without samples", stats)
+	}
+
+	lap.AvgHeartRate, lap.MaxHeartRate = 142, 165
+	stats = sports.LapStats(fit.SportCycling, records, lap)
+	if got := stats["heartRate"]; got != (sports.ChannelStats{Avg: 142, Max: 165}) {
+		t.Errorf("heart rate from lap summary = %+v, want avg 142, max 165", got)
 	}
 }

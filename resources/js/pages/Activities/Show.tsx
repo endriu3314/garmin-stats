@@ -162,7 +162,9 @@ export default function Show({ activity }: Props) {
                         const focusedLap = selectedLap[i];
                         const interval = focusedLap == null ? null : s.lapIntervals[focusedLap];
                         const focusInterval =
-                            interval && focusedLap != null ? { ...interval, lap: focusedLap + 1 } : null;
+                            interval && focusedLap != null
+                                ? { ...interval, lap: focusedLap + 1, stats: s.lapStats[focusedLap] }
+                                : null;
                         const clearFocus = () => focusLap(i, null);
                         return (
                             <section key={i} className="mt-6">
