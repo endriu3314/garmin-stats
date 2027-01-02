@@ -78,7 +78,7 @@ func fastestDistance(records []fit.Record, distance float64) float64 {
 		}
 		end := start + 1
 		for end < len(records) && validDistance(records[end]) &&
-			records[end].Distance > records[end-1].Distance && continuous(records[end-1], records[end]) {
+			records[end].Distance >= records[end-1].Distance && continuous(records[end-1], records[end]) {
 			end++
 		}
 		segment := records[start:end]
@@ -94,10 +94,14 @@ func fastestDistance(records []fit.Record, distance float64) float64 {
 			}
 			begin := r.Distance - distance
 			if begin >= segment[0].Distance {
-				for segment[left+1].Distance < begin {
+				for left+1 < i && segment[left+1].Distance <= begin {
 					left++
 				}
-				best = min(best, -secondsAtDistance(segment[left], segment[left+1], begin, segment[i].Timestamp))
+				if segment[left].Distance == begin {
+					best = min(best, r.Timestamp.Sub(segment[left].Timestamp).Seconds())
+				} else {
+					best = min(best, -secondsAtDistance(segment[left], segment[left+1], begin, r.Timestamp))
+				}
 			}
 		}
 		start = end

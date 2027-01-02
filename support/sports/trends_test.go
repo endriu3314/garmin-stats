@@ -58,6 +58,21 @@ func TestFastestDistanceInterpolatesStart(t *testing.T) {
 	}
 }
 
+func TestFastestDistanceIncludesBriefStops(t *testing.T) {
+	at := time.Unix(1700000000, 0)
+	records := []fit.Record{
+		{Timestamp: at, HasDistance: true},
+		{Timestamp: at.Add(3 * time.Second), HasDistance: true},
+		{Timestamp: at.Add(8 * time.Second), Distance: 400},
+		{Timestamp: at.Add(12 * time.Second), Distance: 400},
+		{Timestamp: at.Add(17 * time.Second), Distance: 1000},
+		{Timestamp: at.Add(20 * time.Second), Distance: 1000},
+	}
+	if got := fastestDistance(records, 1000); got != 14 {
+		t.Errorf("fastest distance with stops = %v, want 14", got)
+	}
+}
+
 func TestBestAveragePowerWeightsSamplesAndIncludesZero(t *testing.T) {
 	at := time.Unix(1700000000, 0)
 	records := []fit.Record{
