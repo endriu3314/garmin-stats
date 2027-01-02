@@ -30,13 +30,14 @@ type Summary struct {
 	AvgHeartRate, MaxHeartRate          uint8
 	AvgCadence, MaxCadence              uint8
 	AvgPower, MaxPower                  uint16
+	HasAvgPower, HasMaxPower            bool
 	TotalAscent, TotalDescent, Calories uint16
 }
 
 type Session struct {
 	Timestamp              time.Time
 	Sport                  Sport
-	SubSport               uint8
+	SubSport               SubSport
 	PoolLength             float64
 	FirstLapIndex, NumLaps uint16
 	HasLapIndex            bool
@@ -79,7 +80,9 @@ type Record struct {
 	Altitude, Distance, Speed float64
 	HeartRate, Cadence        uint8
 	Power                     uint16
+	HasPower                  bool
 	Temperature               int8
+	HasTemperature            bool
 }
 
 func NewActivity(f File) Activity {
@@ -100,7 +103,7 @@ func NewActivity(f File) Activity {
 			a.Sessions = append(a.Sessions, Session{
 				Timestamp:     m.time(253),
 				Sport:         Sport(m.uint(5)),
-				SubSport:      uint8(m.uint(6)),
+				SubSport:      SubSport(m.uint(6)),
 				PoolLength:    m.scaledFirst(44),
 				FirstLapIndex: uint16(m.uint(25)),
 				NumLaps:       uint16(m.uint(26)),
@@ -279,6 +282,8 @@ type summaryNums struct {
 }
 
 func newSummary(m Message, n summaryNums) Summary {
+	_, hasAvgPower := m.Field(n.avgPower)
+	_, hasMaxPower := m.Field(n.maxPower)
 	s := Summary{
 		StartTime:    m.time(2),
 		AvgSpeed:     m.scaledFirst(n.enhAvgSpeed, n.avgSpeed),
@@ -291,6 +296,8 @@ func newSummary(m Message, n summaryNums) Summary {
 		MaxCadence:   uint8(m.uint(n.maxCadence)),
 		AvgPower:     uint16(m.uint(n.avgPower)),
 		MaxPower:     uint16(m.uint(n.maxPower)),
+		HasAvgPower:  hasAvgPower,
+		HasMaxPower:  hasMaxPower,
 		TotalAscent:  uint16(m.uint(n.ascent)),
 		TotalDescent: uint16(m.uint(n.descent)),
 	}
@@ -304,6 +311,7 @@ func newSummary(m Message, n summaryNums) Summary {
 }
 
 func newRecord(m Message) Record {
+	_, hasPower := m.Field(7)
 	_, hasAlt := m.scaled(78)
 	if !hasAlt {
 		_, hasAlt = m.scaled(2)
@@ -322,9 +330,11 @@ func newRecord(m Message) Record {
 		HeartRate:   uint8(m.uint(3)),
 		Cadence:     uint8(m.uint(4)),
 		Power:       uint16(m.uint(7)),
+		HasPower:    hasPower,
 	}
 	if t, ok := m.sint(13); ok {
 		r.Temperature = int8(t)
+		r.HasTemperature = true
 	}
 	lat, okLat := m.sint(0)
 	long, okLong := m.sint(1)

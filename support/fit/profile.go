@@ -55,6 +55,122 @@ func (s Sport) String() string {
 	return fmt.Sprintf("sport_%d", uint8(s))
 }
 
+type SubSport uint8
+
+const (
+	SubSportGeneric         SubSport = 0
+	SubSportTreadmill       SubSport = 1
+	SubSportStreet          SubSport = 2
+	SubSportTrail           SubSport = 3
+	SubSportTrack           SubSport = 4
+	SubSportSpin            SubSport = 5
+	SubSportIndoorCycling   SubSport = 6
+	SubSportRoad            SubSport = 7
+	SubSportMountain        SubSport = 8
+	SubSportCyclocross      SubSport = 11
+	SubSportLapSwimming     SubSport = 17
+	SubSportOpenWater       SubSport = 18
+	SubSportIndoorWalking   SubSport = 27
+	SubSportCasualWalking   SubSport = 30
+	SubSportSpeedWalking    SubSport = 31
+	SubSportIndoorRunning   SubSport = 45
+	SubSportGravelCycling   SubSport = 46
+	SubSportVirtualActivity SubSport = 58
+)
+
+func (s SubSport) String() string {
+	switch s {
+	case SubSportGeneric:
+		return ""
+	case SubSportTreadmill:
+		return "treadmill"
+	case SubSportStreet:
+		return "street"
+	case SubSportTrail:
+		return "trail"
+	case SubSportTrack:
+		return "track"
+	case SubSportSpin:
+		return "spin"
+	case SubSportIndoorCycling:
+		return "indoor cycling"
+	case SubSportRoad:
+		return "road"
+	case SubSportMountain:
+		return "mountain"
+	case SubSportCyclocross:
+		return "cyclocross"
+	case SubSportLapSwimming:
+		return "lap swimming"
+	case SubSportOpenWater:
+		return "open water"
+	case SubSportIndoorWalking:
+		return "indoor walking"
+	case SubSportCasualWalking:
+		return "casual walking"
+	case SubSportSpeedWalking:
+		return "speed walking"
+	case SubSportIndoorRunning:
+		return "indoor running"
+	case SubSportGravelCycling:
+		return "gravel cycling"
+	case SubSportVirtualActivity:
+		return "virtual activity"
+	}
+	return fmt.Sprintf("sub_sport_%d", uint8(s))
+}
+
+var manufacturerNames = map[uint16]string{
+	1:   "Garmin",
+	15:  "Dynastream",
+	23:  "Suunto",
+	32:  "Wahoo Fitness",
+	89:  "Tacx",
+	255: "Development",
+	260: "Zwift",
+}
+
+func ManufacturerName(id uint16) string {
+	if id == 0 {
+		return ""
+	}
+	if name, ok := manufacturerNames[id]; ok {
+		return name
+	}
+	return fmt.Sprintf("manufacturer_%d", id)
+}
+
+var fileTypeNames = map[uint8]string{
+	1:  "device",
+	2:  "settings",
+	3:  "sport",
+	4:  "activity",
+	5:  "workout",
+	6:  "course",
+	7:  "schedules",
+	9:  "weight",
+	10: "totals",
+	11: "goals",
+	14: "blood pressure",
+	15: "monitoring A",
+	20: "activity summary",
+	28: "daily monitoring",
+	32: "monitoring B",
+	34: "segment",
+	35: "segment list",
+	40: "EXD configuration",
+}
+
+func FileTypeName(t uint8) string {
+	if t == 0 {
+		return ""
+	}
+	if name, ok := fileTypeNames[t]; ok {
+		return name
+	}
+	return fmt.Sprintf("file_type_%d", t)
+}
+
 type SwimStroke uint8
 
 const (

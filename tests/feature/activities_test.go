@@ -62,6 +62,7 @@ func TestActivityShow(t *testing.T) {
 		"ride.fit":   fixture,
 		"swim.fit":   swimFixture(),
 		"no-lap.fit": routeFixture(2, []uint32{8350, 8450}),
+		"walk.fit":   sportSession(11, 2500, nil, nil),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			t.Fatal(err)
@@ -73,12 +74,18 @@ func TestActivityShow(t *testing.T) {
 		AssertOK().
 		AssertInertia("Activities/Show").
 		AssertProp("activity.id", "ride").
+		AssertProp("activity.fileMetadata", map[string]any{
+			"manufacturer": "Garmin", "productName": "Test Watch", "serialNumber": 12345678,
+			"createdAt": "2024-11-08T11:33:20Z", "fileType": "activity",
+		}).
 		AssertProp("activity.sessions.0.sport", "cycling").
+		AssertProp("activity.sessions.0.subSport", "").
 		AssertProp("activity.sessions.0.metrics.2.key", "distance").
 		AssertProp("activity.sessions.0.metrics.2.value", "10.50 km").
 		AssertProp("activity.sessions.0.metrics.3.key", "pace").
 		AssertProp("activity.sessions.0.metrics.3.value", "10.6 km/h").
 		AssertProp("activity.sessions.0.metrics.4.value", "16.6 km/h").
+		AssertProp("activity.sessions.0.metrics.14.value", "21.0 °C").
 		AssertProp("activity.sessions.0.lapColumns.4.key", "cadence").
 		AssertProp("activity.sessions.0.laps.0.2", "10.50 km").
 		AssertProp("activity.sessions.0.laps.0.4", "85 rpm").
@@ -94,7 +101,8 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.route.gradients.2.key", "elevation").
 		AssertProp("activity.sessions.0.route.gradients.3.key", "cadence").
 		AssertProp("activity.sessions.0.route.gradients.4.key", "power").
-		AssertPropMissing("activity.sessions.0.route.gradients.5").
+		AssertProp("activity.sessions.0.route.gradients.5.key", "temperature").
+		AssertPropMissing("activity.sessions.0.route.gradients.6").
 		AssertProp("activity.sessions.0.route.gradients.0.values.0", 10.8).
 		AssertProp("activity.sessions.0.series.time.0", 0.0).
 		AssertProp("activity.sessions.0.series.distance.0", 0.1).
@@ -103,7 +111,9 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.series.channels.2.key", "elevation").
 		AssertProp("activity.sessions.0.series.channels.3.key", "cadence").
 		AssertProp("activity.sessions.0.series.channels.4.key", "power").
-		AssertPropMissing("activity.sessions.0.series.channels.5").
+		AssertProp("activity.sessions.0.series.channels.5.key", "temperature").
+		AssertProp("activity.sessions.0.series.channels.5.values", []float64{20, 21, 22}).
+		AssertPropMissing("activity.sessions.0.series.channels.6").
 		AssertProp("activity.sessions.0.series.channels.0.values.0", 10.8).
 		AssertProp("activity.sessions.0.swim.lengths", []string{}).
 		AssertProp("activity.sessions.0.swim.intervals", []string{}).
@@ -176,6 +186,11 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.swim.strokes.1.distance", 25.0).
 		AssertPropMissing("activity.sessions.0.swim.strokes.2")
 
+	client.Get("/activities/walk").
+		AssertOK().
+		AssertInertia("Activities/Show").
+		AssertPropMissing("activity.fileMetadata")
+
 	client.Get("/activities/no-lap").
 		AssertOK().
 		AssertInertia("Activities/Show").
@@ -184,6 +199,54 @@ func TestActivityShow(t *testing.T) {
 	client.Get("/activities/missing").AssertNotFound()
 	client.Get("/activities/..%2F.env").AssertNotFound()
 	client.Get("/activities/%2E%2E").AssertNotFound()
+}
+
+func TestActivityShowRunningFITFields(t *testing.T) {
+	const start = 1100000000
+	dir := t.TempDir()
+	data := encodeFITFile(14,
+		fitDefRecord(0, false, 0, [][3]byte{{1, 2, 0x84}, {2, 2, 0x84}}, nil),
+		fitDataRecord(0, fitU16(999), fitU16(42)),
+		fitDefRecord(1, false, 18, [][3]byte{
+			{2, 4, 0x86}, {5, 1, 0}, {6, 1, 0}, {7, 4, 0x86}, {20, 2, 0x84}, {21, 2, 0x84},
+		}, nil),
+		fitDataRecord(1, fitU32(start), []byte{1}, []byte{3}, fitU32(60000), fitU16(200), fitU16(300)),
+		fitDataRecord(1, fitU32(start+60), []byte{1}, []byte{0xFF}, fitU32(60000), fitU16(0xFFFF), fitU16(0xFFFF)),
+		fitDefRecord(2, false, 19, [][3]byte{{2, 4, 0x86}, {19, 2, 0x84}}, nil),
+		fitDataRecord(2, fitU32(start), fitU16(0)),
+		fitDataRecord(2, fitU32(start+60), fitU16(0xFFFF)),
+		fitDefRecord(3, false, 20, [][3]byte{{253, 4, 0x86}, {7, 2, 0x84}, {13, 1, 1}}, nil),
+		fitDataRecord(3, fitU32(start), fitU16(0), []byte{0}),
+		fitDataRecord(3, fitU32(start+10), fitU16(0xFFFF), []byte{0x7F}),
+		fitDataRecord(3, fitU32(start+20), fitU16(300), []byte{0xFA}),
+		fitDataRecord(3, fitU32(start+60), fitU16(0xFFFF), []byte{0x7F}),
+	)
+	if err := os.WriteFile(filepath.Join(dir, "run.fit"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	client := tests.New(t, laraveltest.Env(map[string]string{"ACTIVITIES_DIR": dir}))
+	client.Get("/activities/run").
+		AssertOK().
+		AssertInertia("Activities/Show").
+		AssertProp("activity.fileMetadata", map[string]any{"manufacturer": "manufacturer_999", "productId": 42}).
+		AssertProp("activity.sessions.0.sport", "running").
+		AssertProp("activity.sessions.0.subSport", "trail").
+		AssertProp("activity.sessions.0.metrics.1.value", "200 W").
+		AssertProp("activity.sessions.0.metrics.2.value", "300 W").
+		AssertProp("activity.sessions.0.metrics.3.value", "-3.0 °C").
+		AssertProp("activity.sessions.0.lapColumns.5.key", "power").
+		AssertProp("activity.sessions.0.laps.0.5", "0 W").
+		AssertProp("activity.sessions.0.series.channels.0.key", "power").
+		AssertProp("activity.sessions.0.series.channels.0.values", []any{0, nil, 300}).
+		AssertProp("activity.sessions.0.series.channels.1.key", "temperature").
+		AssertProp("activity.sessions.0.series.channels.1.values", []any{0, nil, -6}).
+		AssertProp("activity.sessions.0.route.points", []string{}).
+		AssertProp("activity.sessions.1.subSport", "").
+		AssertPropMissing("activity.sessions.1.metrics.1").
+		AssertProp("activity.sessions.1.lapColumns.5.key", "avgHeartRate").
+		AssertPropMissing("activity.sessions.1.lapColumns.7").
+		AssertProp("activity.sessions.1.series.channels", []string{})
 }
 
 func TestActivitiesIndexEmptyDir(t *testing.T) {

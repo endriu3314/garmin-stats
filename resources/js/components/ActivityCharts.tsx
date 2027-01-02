@@ -23,6 +23,7 @@ const COLORS: Record<string, string> = {
     elevation: '#a1a1aa',
     cadence: '#8b5cf6',
     power: '#f59e0b',
+    temperature: '#0d9488',
 };
 const AREA_CHANNELS = new Set(['elevation', 'heartRate']);
 
@@ -156,6 +157,12 @@ export default function ActivityCharts({ series, onHoverTime, focusInterval, onC
                     const extreme = c.invert ? present[0] : present[present.length - 1];
                     const color = COLORS[c.key] ?? '#0ea5e9';
                     const area = AREA_CHANNELS.has(c.key);
+                    const hasIsolatedPoint = data.some(
+                        (point, index) =>
+                            point[c.key] != null &&
+                            data[index - 1]?.[c.key] == null &&
+                            data[index + 1]?.[c.key] == null,
+                    );
                     const Chart = area ? AreaChart : LineChart;
                     return (
                         <div key={c.key} className={hasDistance || i > 0 ? 'mt-3' : ''}>
@@ -224,7 +231,7 @@ export default function ActivityCharts({ series, onHoverTime, focusInterval, onC
                                                 dataKey={c.key}
                                                 stroke={color}
                                                 strokeWidth={1.5}
-                                                dot={data.length === 1}
+                                                dot={data.length === 1 || (hasIsolatedPoint ? { r: 2 } : false)}
                                                 isAnimationActive={false}
                                             />
                                         )}
