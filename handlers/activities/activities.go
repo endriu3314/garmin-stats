@@ -1,6 +1,7 @@
 package activities
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -17,7 +18,7 @@ import (
 	"app/support/sports"
 )
 
-type activity struct {
+type ActivityRow struct {
 	ID              string  `json:"id"`
 	File            string  `json:"file"`
 	Sport           string  `json:"sport"`
@@ -82,26 +83,39 @@ type fileMetadata struct {
 	FileType     string `json:"fileType,omitempty"`
 }
 
-type detail struct {
+type Detail struct {
 	ID           string        `json:"id"`
 	Sessions     []session     `json:"sessions"`
 	FileMetadata *fileMetadata `json:"fileMetadata,omitempty"`
 }
 
 func Index(r *web.Request) *web.Response {
-	sessions, failures, err := actions.ListActivities(r, services.From(r).ActivitiesDir)
+	rows, failures, err := ListRows(r, services.From(r).ActivitiesDir)
 	if err != nil {
 		return web.Fail(err)
+	}
+	skipped := make([]skippedFile, 0, len(failures))
+	for _, f := range failures {
+		skipped = append(skipped, skippedFile{File: f.File, Error: f.Err.Error()})
+	}
+
+	return inertia.Render("Activities/Index", inertia.Props{"activities": rows, "skipped": skipped})
+}
+
+func ListRows(ctx context.Context, dir string) ([]ActivityRow, []actions.ActivityFailure, error) {
+	sessions, failures, err := actions.ListActivities(ctx, dir)
+	if err != nil {
+		return nil, nil, err
 	}
 	slices.SortStableFunc(sessions, func(a, b actions.ActivitySession) int {
 		return b.Session.StartTime.Compare(a.Session.StartTime)
 	})
 
-	rows := make([]activity, 0, len(sessions))
+	rows := make([]ActivityRow, 0, len(sessions))
 	for _, s := range sessions {
 		seg := sports.SessionSegment(s.Activity, s.Session)
 		d := sports.For(s.Session.Sport)
-		rows = append(rows, activity{
+		rows = append(rows, ActivityRow{
 			ID:              s.ID,
 			File:            s.File,
 			Sport:           s.Session.Sport.String(),
@@ -118,12 +132,7 @@ func Index(r *web.Request) *web.Response {
 			DistanceMeters:  math.Round(s.Session.Distance),
 		})
 	}
-	skipped := make([]skippedFile, 0, len(failures))
-	for _, f := range failures {
-		skipped = append(skipped, skippedFile{File: f.File, Error: f.Err.Error()})
-	}
-
-	return inertia.Render("Activities/Index", inertia.Props{"activities": rows, "skipped": skipped})
+	return rows, failures, nil
 }
 
 func zoneRange(z sports.HeartRateZone) string {
@@ -169,8 +178,7 @@ func metricOr(d sports.Definition, seg sports.Segment, key, missing string) stri
 }
 
 func Show(r *web.Request) *web.Response {
-	id := r.PathValue("activity")
-	a, err := actions.FindActivity(r, services.From(r).ActivitiesDir, id)
+	detail, err := FindDetail(r, services.From(r).ActivitiesDir, r.PathValue("activity"))
 	if errors.Is(err, actions.ErrActivityNotFound) {
 		return web.Abort(http.StatusNotFound)
 	}
@@ -178,12 +186,20 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	dir := services.From(r).ActivitiesDir
+	return inertia.Render("Activities/Show", inertia.Props{"activity": detail})
+}
+
+func FindDetail(ctx context.Context, dir, id string) (*Detail, error) {
+	a, err := actions.FindActivity(ctx, dir, id)
+	if err != nil {
+		return nil, err
+	}
+
 	fallbacks := map[fit.Sport][]uint8{}
 	fallbackIDs := map[fit.Sport]string{}
 	fallbackFor := func(sport fit.Sport) ([]uint8, string) {
 		if _, ok := fallbacks[sport]; !ok {
-			b, id := actions.HeartRateZoneBoundaries(r, dir, sport)
+			b, id := actions.HeartRateZoneBoundaries(ctx, dir, sport)
 			fallbacks[sport], fallbackIDs[sport] = b, id
 		}
 		return fallbacks[sport], fallbackIDs[sport]
@@ -241,9 +257,7 @@ func Show(r *web.Request) *web.Response {
 		sessions = append(sessions, sv)
 	}
 
-	return inertia.Render("Activities/Show", inertia.Props{
-		"activity": detail{ID: id, Sessions: sessions, FileMetadata: metadata(a.FileID)},
-	})
+	return &Detail{ID: id, Sessions: sessions, FileMetadata: metadata(a.FileID)}, nil
 }
 
 func metadata(id fit.FileID) *fileMetadata {

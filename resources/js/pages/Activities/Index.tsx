@@ -1,22 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { Fragment, useState } from 'react';
-
-interface Activity {
-    id: string;
-    file: string;
-    sport: string;
-    start: string;
-    duration: string;
-    distance: string;
-    pace: string;
-    swolf: string;
-    avgHeartRate: number;
-    maxHeartRate: number;
-    calories: number;
-    startedAt: string;
-    durationSeconds: number;
-    distanceMeters: number;
-}
+import { sportBadge } from '../../components/activityStyles';
+import type { ActivityRow } from '../../types/activities';
 
 interface SkippedFile {
     file: string;
@@ -24,18 +9,9 @@ interface SkippedFile {
 }
 
 interface Props {
-    activities: Activity[];
+    activities: ActivityRow[];
     skipped: SkippedFile[];
 }
-
-const sportBadge: Record<string, string> = {
-    cycling: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
-    swimming: 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300',
-    walking: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-    running: 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300',
-};
-
-const badgeFallback = 'bg-zinc-100 text-zinc-700 dark:bg-zinc-500/15 dark:text-zinc-300';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = [
@@ -85,6 +61,13 @@ function monthLabel(key: string): string {
 
 export default function Index({ activities, skipped }: Props) {
     const [sport, setSport] = useState('all');
+    const [selected, setSelected] = useState<string[]>([]);
+
+    const toggleSelected = (id: string) => {
+        setSelected((previous) =>
+            previous.includes(id) ? previous.filter((value) => value !== id) : [...previous, id].slice(0, 2),
+        );
+    };
 
     const sportCounts = new Map<string, number>();
     for (const a of activities) {
@@ -97,7 +80,7 @@ export default function Index({ activities, skipped }: Props) {
     const totalDistance = filtered.reduce((sum, a) => sum + a.distanceMeters, 0);
     const totalSeconds = filtered.reduce((sum, a) => sum + a.durationSeconds, 0);
 
-    const months: { key: string; rows: Activity[] }[] = [];
+    const months: { key: string; rows: ActivityRow[] }[] = [];
     for (const a of filtered) {
         const key = a.startedAt.slice(0, 7);
         const last = months[months.length - 1];
@@ -109,7 +92,7 @@ export default function Index({ activities, skipped }: Props) {
     }
 
     const showSwolf = filtered.some((a) => a.swolf !== '');
-    const columnCount = showSwolf ? 9 : 8;
+    const columnCount = showSwolf ? 10 : 9;
 
     const numeric = 'px-4 py-2.5 text-right tabular-nums whitespace-nowrap';
     const pill = 'rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer';
@@ -122,7 +105,25 @@ export default function Index({ activities, skipped }: Props) {
 
             <div className="min-h-screen bg-[#FDFDFC] p-6 text-[#1b1b18] lg:p-10 dark:bg-[#0a0a0a] dark:text-[#EDEDEC]">
                 <main className="mx-auto w-full max-w-6xl">
-                    <h1 className="text-2xl font-medium">Activities</h1>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h1 className="text-2xl font-medium">Activities</h1>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {selected.length === 2 && (
+                                <Link
+                                    href={`/compare?${new URLSearchParams({ a: selected[0], b: selected[1] })}`}
+                                    className="rounded-md bg-[#1b1b18] px-3 py-1.5 text-sm font-medium text-white dark:bg-[#EDEDEC] dark:text-[#1b1b18]"
+                                >
+                                    Compare selected
+                                </Link>
+                            )}
+                            <Link
+                                href="/compare"
+                                className="rounded-md border border-[#e3e3e0] bg-white px-3 py-1.5 text-sm font-medium hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:bg-[#161615] dark:hover:bg-[#232322]"
+                            >
+                                Compare
+                            </Link>
+                        </div>
+                    </div>
 
                     {activities.length > 0 && (
                         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -144,7 +145,7 @@ export default function Index({ activities, skipped }: Props) {
                                     type="button"
                                     aria-pressed={sport === name}
                                     onClick={() => setSport(name)}
-                                    className={`${pill} ${sport === name ? (sportBadge[name] ?? badgeFallback) : pillIdle}`}
+                                    className={`${pill} ${sport === name ? sportBadge(name) : pillIdle}`}
                                 >
                                     {name} {count}
                                 </button>
@@ -194,6 +195,9 @@ export default function Index({ activities, skipped }: Props) {
                                 <table className="w-full min-w-[760px] text-sm">
                                     <thead>
                                         <tr className="border-b border-[#e3e3e0] text-left text-xs tracking-wide text-[#706f6c] uppercase dark:border-[#3E3E3A] dark:text-[#A1A09A]">
+                                            <th scope="col" className="px-4 py-3 font-medium">
+                                                Compare
+                                            </th>
                                             <th className="px-4 py-3 font-medium">Date</th>
                                             <th className="px-4 py-3 font-medium">Sport</th>
                                             <th className={`${numeric} font-medium`}>Duration</th>
@@ -238,11 +242,25 @@ export default function Index({ activities, skipped }: Props) {
                                                         <tr
                                                             key={a.id}
                                                             onClick={(e) => {
-                                                                if ((e.target as HTMLElement).closest('a')) return;
+                                                                if ((e.target as HTMLElement).closest('a, input'))
+                                                                    return;
                                                                 router.visit(`/activities/${a.id}`);
                                                             }}
                                                             className="cursor-pointer border-b border-[#e3e3e0] last:border-0 odd:bg-[#FDFDFC] even:bg-white hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:odd:bg-[#161615] dark:even:bg-[#1a1a19] dark:hover:bg-[#232322]"
                                                         >
+                                                            <td className="px-4 py-2.5 text-center">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    aria-label={`Select ${a.sport} on ${formatDate(a.startedAt)} (${a.file}) for comparison`}
+                                                                    checked={selected.includes(a.id)}
+                                                                    disabled={
+                                                                        selected.length === 2 &&
+                                                                        !selected.includes(a.id)
+                                                                    }
+                                                                    onClick={(e) => e.stopPropagation()}
+                                                                    onChange={() => toggleSelected(a.id)}
+                                                                />
+                                                            </td>
                                                             <td className="px-4 py-2.5 whitespace-nowrap">
                                                                 <Link
                                                                     href={`/activities/${a.id}`}
@@ -256,7 +274,7 @@ export default function Index({ activities, skipped }: Props) {
                                                             </td>
                                                             <td className="px-4 py-2.5 whitespace-nowrap">
                                                                 <span
-                                                                    className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${sportBadge[a.sport] ?? badgeFallback}`}
+                                                                    className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${sportBadge(a.sport)}`}
                                                                 >
                                                                     {a.sport}
                                                                 </span>
