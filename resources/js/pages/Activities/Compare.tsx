@@ -231,7 +231,7 @@ export default function Compare({ activities, left, right }: Props) {
     const options = unionKeys(activities, [], (activity) => activity.id);
     const visit = (a: string, b: string) => {
         router.get(
-            '/activities/compare',
+            '/compare',
             { ...(a && { a }), ...(b && { b }) },
             {
                 preserveState: true,

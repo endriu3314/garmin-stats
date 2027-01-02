@@ -125,7 +125,7 @@ export default function Show({ activity }: Props) {
                         {first && sportLabel(first)}
                         <h1 className="text-2xl font-medium">{first ? first.start : activity.id}</h1>
                         <Link
-                            href={`/activities/compare?${new URLSearchParams({ a: activity.id })}`}
+                            href={`/compare?${new URLSearchParams({ a: activity.id })}`}
                             className="ml-auto rounded-md border border-[#e3e3e0] bg-white px-3 py-1.5 text-sm font-medium hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:bg-[#161615] dark:hover:bg-[#232322]"
                         >
                             Compare

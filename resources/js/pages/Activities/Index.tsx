@@ -110,14 +110,14 @@ export default function Index({ activities, skipped }: Props) {
                         <div className="flex flex-wrap items-center gap-2">
                             {selected.length === 2 && (
                                 <Link
-                                    href={`/activities/compare?${new URLSearchParams({ a: selected[0], b: selected[1] })}`}
+                                    href={`/compare?${new URLSearchParams({ a: selected[0], b: selected[1] })}`}
                                     className="rounded-md bg-[#1b1b18] px-3 py-1.5 text-sm font-medium text-white dark:bg-[#EDEDEC] dark:text-[#1b1b18]"
                                 >
                                     Compare selected
                                 </Link>
                             )}
                             <Link
-                                href="/activities/compare"
+                                href="/compare"
                                 className="rounded-md border border-[#e3e3e0] bg-white px-3 py-1.5 text-sm font-medium hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:bg-[#161615] dark:hover:bg-[#232322]"
                             >
                                 Compare

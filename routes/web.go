@@ -15,8 +15,8 @@ import (
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", welcome.Show)
 	route.Get("/activities", activities.Index).Name("activities.index")
-	route.Get("/activities/compare", compare.Show).Name("activities.compare")
 	route.Get("/activities/{activity}", activities.Show).Name("activities.show")
+	route.Get("/compare", compare.Show).Name("activities.compare")
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)

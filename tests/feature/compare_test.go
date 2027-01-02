@@ -23,7 +23,7 @@ func TestActivitiesCompare(t *testing.T) {
 	}
 
 	client := tests.New(t, laraveltest.Env(map[string]string{"ACTIVITIES_DIR": dir}))
-	client.Get("/activities/compare").
+	client.Get("/compare").
 		AssertOK().
 		AssertInertia("Activities/Compare").
 		AssertProp("activities.0.id", "ride").
@@ -31,7 +31,7 @@ func TestActivitiesCompare(t *testing.T) {
 		AssertProp("left", nil).
 		AssertProp("right", nil)
 
-	client.Get("/activities/compare?a=ride&b=swim").
+	client.Get("/compare?a=ride&b=swim").
 		AssertOK().
 		AssertInertia("Activities/Compare").
 		AssertProp("left.id", "ride").
@@ -47,18 +47,30 @@ func TestActivitiesCompare(t *testing.T) {
 		AssertProp("right.sessions.0.series.channels", []string{}).
 		AssertProp("right.sessions.0.swim.lengths.0.swolf", 51)
 
-	client.Get("/activities/compare?a=ride").
+	client.Get("/compare?a=ride").
 		AssertOK().
 		AssertInertia("Activities/Compare").
 		AssertProp("left.id", "ride").
 		AssertProp("right", nil)
 
-	client.Get("/activities/compare?b=swim").
+	client.Get("/compare?b=swim").
 		AssertOK().
 		AssertInertia("Activities/Compare").
 		AssertProp("left", nil).
 		AssertProp("right.id", "swim")
 
-	client.Get("/activities/compare?a=missing&b=ride").AssertNotFound()
-	client.Get("/activities/compare?a=ride&b=..%2F.env").AssertNotFound()
+	client.Get("/compare?a=missing&b=ride").AssertNotFound()
+	client.Get("/compare?a=ride&b=..%2F.env").AssertNotFound()
+
+	if err := os.WriteFile(filepath.Join(dir, "compare.fit"), ride, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/activities/compare").
+		AssertOK().
+		AssertInertia("Activities/Show").
+		AssertProp("activity.id", "compare")
+	client.Get("/compare?a=compare&b=swim").
+		AssertOK().
+		AssertInertia("Activities/Compare").
+		AssertProp("left.id", "compare")
 }
