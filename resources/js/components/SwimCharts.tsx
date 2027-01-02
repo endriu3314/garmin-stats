@@ -35,7 +35,7 @@ export interface SwimInterval {
 
 export interface SwimHeartRate {
     t: number;
-    bpm: number;
+    bpm: number | null;
 }
 
 export interface SwimStrokeTotal {
@@ -83,6 +83,10 @@ function intervalStrokes(swim: Swim): string[] {
     return [...new Set(swim.intervals.filter((i) => !i.rest).map((i) => i.stroke))];
 }
 
+export function hasSwimHeartRate(swim: Swim): boolean {
+    return swim.heartRate.filter((p) => p.bpm !== null).length > 1;
+}
+
 interface TipProps {
     active?: boolean;
     payload?: ReadonlyArray<{ payload?: unknown }>;
@@ -109,7 +113,7 @@ function LengthTooltip({ active, payload }: TipProps) {
 
 function HeartRateTooltip({ active, payload }: TipProps) {
     const p = payload?.[0]?.payload as SwimHeartRate | undefined;
-    if (!active || !p) return null;
+    if (!active || p?.bpm == null) return null;
     return (
         <div className={`${tip} tabular-nums`}>
             {formatClock(p.t)} · <span className="font-medium">{p.bpm} bpm</span>
@@ -171,7 +175,11 @@ export function SwimTimeline({ swim }: { swim: Swim }) {
 
 export function SwimLengthsChart({ swim }: { swim: Swim }) {
     if (swim.lengths.length === 0) return null;
-    const data = swim.lengths.map((l) => ({ ...l, swolfLine: l.swolf > 0 ? l.swolf : null }));
+    const data = swim.lengths.map((l) => ({
+        ...l,
+        paceBar: l.pace > 0 ? l.pace : null,
+        swolfLine: l.swolf > 0 ? l.swolf : null,
+    }));
     const strokesUsed = [...new Set(swim.lengths.map((l) => l.stroke))];
     return (
         <div className="flex h-full flex-col">
@@ -204,7 +212,7 @@ export function SwimLengthsChart({ swim }: { swim: Swim }) {
                             width={32}
                         />
                         <Tooltip content={<LengthTooltip />} cursor={{ fill: 'currentColor', fillOpacity: 0.06 }} />
-                        <Bar yAxisId="pace" dataKey="pace" name="Pace" isAnimationActive={false}>
+                        <Bar yAxisId="pace" dataKey="paceBar" name="Pace" isAnimationActive={false}>
                             {data.map((l) => (
                                 <Cell key={l.index} fill={strokeColor(l.stroke)} />
                             ))}
@@ -216,7 +224,6 @@ export function SwimLengthsChart({ swim }: { swim: Swim }) {
                             stroke={SWOLF_COLOR}
                             strokeWidth={2}
                             dot={false}
-                            connectNulls
                             isAnimationActive={false}
                         />
                     </ComposedChart>
@@ -293,7 +300,7 @@ export function SwimStrokeBreakdown({ swim }: { swim: Swim }) {
 }
 
 export function SwimHeartRateChart({ swim }: { swim: Swim }) {
-    if (swim.heartRate.length <= 1) return null;
+    if (!hasSwimHeartRate(swim)) return null;
     return (
         <div className="flex h-full flex-col">
             <h3 className="text-lg font-medium">Heart rate</h3>

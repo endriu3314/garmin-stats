@@ -216,7 +216,6 @@ export default function ActivityCharts({ series, onHoverTime, focusInterval, onC
                                                 fill={color}
                                                 fillOpacity={0.2}
                                                 dot={data.length === 1}
-                                                connectNulls
                                                 isAnimationActive={false}
                                             />
                                         ) : (
@@ -226,7 +225,6 @@ export default function ActivityCharts({ series, onHoverTime, focusInterval, onC
                                                 stroke={color}
                                                 strokeWidth={1.5}
                                                 dot={data.length === 1}
-                                                connectNulls
                                                 isAnimationActive={false}
                                             />
                                         )}
