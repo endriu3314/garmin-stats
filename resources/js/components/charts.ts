@@ -19,3 +19,10 @@ export function formatClock(seconds: number): string {
         ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
         : `${m}:${String(s).padStart(2, '0')}`;
 }
+
+export type TimeMode = 'moving' | 'elapsed';
+
+export interface Pause {
+    start: number; // seconds since session start
+    duration: number;
+}

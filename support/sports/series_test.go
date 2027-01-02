@@ -338,7 +338,7 @@ func TestLapStatsUsesFullResolutionRecordsWithinLap(t *testing.T) {
 	}
 	lap := fit.Summary{StartTime: start.Add(10 * time.Second), ElapsedTime: 10 * time.Second}
 
-	stats := sports.LapStats(fit.SportCycling, records, lap)
+	stats, _ := sports.LapStats(fit.SportCycling, records, lap, nil)
 	if got := stats["heartRate"]; got != (sports.ChannelStats{Avg: 140, Max: 160}) {
 		t.Errorf("heart rate from records = %+v, want avg 140, max 160", got)
 	}
@@ -347,8 +347,40 @@ func TestLapStatsUsesFullResolutionRecordsWithinLap(t *testing.T) {
 	}
 
 	lap.AvgHeartRate, lap.MaxHeartRate = 142, 165
-	stats = sports.LapStats(fit.SportCycling, records, lap)
+	stats, _ = sports.LapStats(fit.SportCycling, records, lap, nil)
 	if got := stats["heartRate"]; got != (sports.ChannelStats{Avg: 142, Max: 165}) {
 		t.Errorf("heart rate from lap summary = %+v, want avg 142, max 165", got)
+	}
+}
+
+func TestStatsExcludePausedRecordsOnlyInMovingTime(t *testing.T) {
+	start := time.Unix(1700000000, 0).UTC()
+	at := func(seconds int) time.Time { return start.Add(time.Duration(seconds) * time.Second) }
+	session := fit.Session{Sport: fit.SportCycling, Summary: fit.Summary{
+		StartTime: start, ElapsedTime: 100 * time.Second, TimerTime: 70 * time.Second, Distance: 350, AvgSpeed: 5,
+	}}
+	a := fit.Activity{
+		Records: []fit.Record{
+			{Timestamp: start, HeartRate: 120, Speed: 5},
+			{Timestamp: at(45), HeartRate: 60},
+			{Timestamp: at(90), HeartRate: 150, Speed: 5},
+		},
+		TimerEvents: []fit.TimerEvent{{Timestamp: at(30)}, {Timestamp: at(60), Running: true}},
+	}
+
+	channels := map[string]sports.SeriesChannel{}
+	for _, c := range sports.BuildSeries(a, session).Channels {
+		channels[c.Key] = c
+	}
+	moving, elapsed := sports.LapStats(session.Sport, a.Records, session.Summary, a.SessionPauses(session))
+
+	hr := channels["heartRate"]
+	if hr.Avg != 135 || hr.Elapsed.Avg != 110 || moving["heartRate"].Avg != 135 || elapsed["heartRate"].Avg != 110 {
+		t.Errorf("heart rate = %v / %v, laps %v / %v; want 135 moving, 110 elapsed",
+			hr.Avg, hr.Elapsed.Avg, moving["heartRate"].Avg, elapsed["heartRate"].Avg)
+	}
+	speed := channels["speed"]
+	if speed.Avg != 18 || speed.Elapsed.Avg != 12.6 {
+		t.Errorf("speed = %v moving, %v elapsed; want 18 and 12.6", speed.Avg, speed.Elapsed.Avg)
 	}
 }

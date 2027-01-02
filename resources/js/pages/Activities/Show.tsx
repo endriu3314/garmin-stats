@@ -7,6 +7,7 @@ import {
     SwimStrokeBreakdown,
     SwimTimeline,
 } from '../../components/SwimCharts';
+import type { TimeMode } from '../../components/charts';
 import { Head, Link } from '@inertiajs/react';
 import { Fragment, useState } from 'react';
 import { sportBadge } from '../../components/activityStyles';
@@ -25,6 +26,20 @@ const zoneColors = [
     'bg-red-400 dark:bg-red-500',
 ];
 
+// The time toggle stands in for the separate elapsed metric.
+function summaryMetrics(s: ActivitySession, timeMode: TimeMode) {
+    const label = timeMode === 'moving' ? 'Moving time' : 'Elapsed time';
+    return (timeMode === 'moving' ? s.metrics : s.elapsedMetrics)
+        .filter((m) => m.key !== 'elapsed')
+        .map((m) => (m.key === 'duration' ? { ...m, label } : m));
+}
+
+function lapRows(s: ActivitySession, timeMode: TimeMode) {
+    return timeMode === 'moving'
+        ? { laps: s.laps, lapLengths: s.lapLengths, lapStats: s.lapStats }
+        : { laps: s.elapsedLaps, lapLengths: s.elapsedLapLengths, lapStats: s.elapsedLapStats };
+}
+
 function fileMetadataFields(metadata?: FileMetadata) {
     if (!metadata) return [];
     return [
@@ -37,12 +52,14 @@ function fileMetadataFields(metadata?: FileMetadata) {
     ].filter(({ value }) => value !== undefined);
 }
 
-function toMarkdown(activity: Props['activity']): string {
+function toMarkdown(activity: Props['activity'], timeMode: TimeMode): string {
     const lines = [`Below is a Garmin activity (${activity.id}) exported from my FIT file. Please analyze it.`, ''];
     for (const s of activity.sessions) {
         const sport = s.subSport ? `${s.sport} (${s.subSport})` : s.sport;
         lines.push(`## ${sport} — ${s.start} (UTC)`, '');
-        for (const m of s.metrics) lines.push(`- ${m.label}: ${m.value}`);
+        const { laps, lapLengths } = lapRows(s, timeMode);
+        for (const m of summaryMetrics(s, timeMode)) lines.push(`- ${m.label}: ${m.value}`);
+        if (s.pausedTime) lines.push(`- Paused: ${s.pausedTime}`);
         if (s.heartRateZones.length > 0) {
             lines.push('', '### Heart rate zones', '');
             lines.push('| Zone | Range | Time | % |');
@@ -51,16 +68,16 @@ function toMarkdown(activity: Props['activity']): string {
                 lines.push(`| Zone ${z.zone} | ${z.range} | ${z.time} | ${z.percent.toFixed(1)} |`);
             if (s.heartRateZonesSource) lines.push('', `_${s.heartRateZonesSource}_`);
         }
-        if (s.laps.length > 0) {
+        if (laps.length > 0) {
             lines.push('', '### Laps', '');
             lines.push(`| # | ${s.lapColumns.map((c) => c.label).join(' | ')} |`);
             lines.push(`|---|${s.lapColumns.map(() => '---').join('|')}|`);
-            s.laps.forEach((lap, i) => lines.push(`| ${i + 1} | ${lap.join(' | ')} |`));
-            if (s.lapLengths.some((lengths) => lengths.length > 0)) {
+            laps.forEach((lap, i) => lines.push(`| ${i + 1} | ${lap.join(' | ')} |`));
+            if (lapLengths.some((lengths) => lengths.length > 0)) {
                 lines.push('', '### Lengths', '');
                 lines.push(`| Lap | # | ${s.lengthColumns.map((c) => c.label).join(' | ')} |`);
                 lines.push(`|---|---|${s.lengthColumns.map(() => '---').join('|')}|`);
-                s.lapLengths.forEach((lengths, i) =>
+                lapLengths.forEach((lengths, i) =>
                     lengths.forEach((len, j) => lines.push(`| ${i + 1} | ${j + 1} | ${len.join(' | ')} |`)),
                 );
             }
@@ -74,6 +91,7 @@ export default function Show({ activity }: Props) {
     const first = activity.sessions[0];
     const metadata = fileMetadataFields(activity.fileMetadata);
     const [copied, setCopied] = useState(false);
+    const [timeMode, setTimeMode] = useState<TimeMode>('moving');
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
     const [hoveredTime, setHoveredTime] = useState<Record<number, number | null>>({});
     const [selectedLap, setSelectedLap] = useState<Record<number, number | null>>({});
@@ -98,7 +116,7 @@ export default function Show({ activity }: Props) {
         });
 
     const copy = async () => {
-        await navigator.clipboard.writeText(toMarkdown(activity));
+        await navigator.clipboard.writeText(toMarkdown(activity, timeMode));
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
     };
@@ -153,17 +171,36 @@ export default function Show({ activity }: Props) {
                         </dl>
                     )}
 
+                    <div role="group" aria-label="Time basis" className="mt-4 flex gap-1">
+                        {(['moving', 'elapsed'] as const).map((m) => (
+                            <button
+                                key={m}
+                                type="button"
+                                aria-pressed={timeMode === m}
+                                onClick={() => setTimeMode(m)}
+                                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                                    timeMode === m
+                                        ? 'bg-[#1b1b18] text-white dark:bg-[#EDEDEC] dark:text-[#1b1b18]'
+                                        : 'text-[#706f6c] hover:bg-[#f0efec] hover:text-[#1b1b18] dark:text-[#A1A09A] dark:hover:bg-[#232322] dark:hover:text-[#EDEDEC]'
+                                }`}
+                            >
+                                {m === 'moving' ? 'Moving time' : 'Elapsed time'}
+                            </button>
+                        ))}
+                    </div>
+
                     {activity.sessions.map((s, i) => {
                         const hasSwim = s.swim.lengths.length > 0;
                         const hasSwimHr = hasSwimHeartRate(s.swim);
                         const hasZones = s.heartRateZones.length > 0;
+                        const { laps, lapLengths, lapStats } = lapRows(s, timeMode);
                         const hasMap = s.route.points.length > 1;
                         const hasCharts = s.series.channels.length > 0;
                         const focusedLap = selectedLap[i];
                         const interval = focusedLap == null ? null : s.lapIntervals[focusedLap];
                         const focusInterval =
                             interval && focusedLap != null
-                                ? { ...interval, lap: focusedLap + 1, stats: s.lapStats[focusedLap] }
+                                ? { ...interval, lap: focusedLap + 1, stats: lapStats[focusedLap] }
                                 : null;
                         const clearFocus = () => focusLap(i, null);
                         return (
@@ -175,7 +212,7 @@ export default function Show({ activity }: Props) {
                                     </h2>
                                 )}
                                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                                    {s.metrics.map((m) => (
+                                    {summaryMetrics(s, timeMode).map((m) => (
                                         <div
                                             key={m.key}
                                             className="rounded-lg border border-[#e3e3e0] bg-white px-4 py-3 dark:border-[#3E3E3A] dark:bg-[#161615]"
@@ -187,19 +224,24 @@ export default function Show({ activity }: Props) {
                                         </div>
                                     ))}
                                 </div>
+                                <p className="mt-2 text-xs text-[#706f6c] dark:text-[#A1A09A]">
+                                    {s.pausedTime
+                                        ? `Timer paused for ${s.pausedTime}${s.pauses.length > 0 ? ` (${s.pauses.length} ${s.pauses.length === 1 ? 'pause' : 'pauses'})` : ''}`
+                                        : 'No timer pauses'}
+                                </p>
 
                                 {s.swim.intervals.length > 0 && (
                                     <div className="mt-6">
-                                        <SwimTimeline swim={s.swim} />
+                                        <SwimTimeline swim={s.swim} timeMode={timeMode} />
                                     </div>
                                 )}
 
                                 {hasSwim && (
                                     <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
                                         <div className="lg:col-span-2">
-                                            <SwimLengthsChart swim={s.swim} />
+                                            <SwimLengthsChart swim={s.swim} timeMode={timeMode} />
                                         </div>
-                                        <SwimStrokeBreakdown swim={s.swim} />
+                                        <SwimStrokeBreakdown swim={s.swim} timeMode={timeMode} />
                                     </div>
                                 )}
 
@@ -222,6 +264,8 @@ export default function Show({ activity }: Props) {
                                     <div className="mt-6">
                                         <ActivityCharts
                                             series={s.series}
+                                            timeMode={timeMode}
+                                            pauses={s.pauses}
                                             onHoverTime={hasMap ? (time) => hoverSession(i, time) : undefined}
                                             focusInterval={focusInterval}
                                             onClearFocus={clearFocus}
@@ -233,7 +277,7 @@ export default function Show({ activity }: Props) {
                                     <div
                                         className={`mt-6 grid grid-cols-1 gap-6 ${hasSwimHr && hasZones ? 'lg:grid-cols-2' : ''}`}
                                     >
-                                        <SwimHeartRateChart swim={s.swim} />
+                                        <SwimHeartRateChart swim={s.swim} timeMode={timeMode} pauses={s.pauses} />
                                         {hasZones && (
                                             <div className="flex flex-col">
                                                 <h3 className="text-lg font-medium">Heart rate zones</h3>
@@ -278,7 +322,7 @@ export default function Show({ activity }: Props) {
                                     </div>
                                 )}
 
-                                {s.laps.length > 0 && (
+                                {laps.length > 0 && (
                                     <div className="mt-6">
                                         <div className="flex items-center gap-3">
                                             <h3 className="text-lg font-medium">Laps</h3>
@@ -308,8 +352,8 @@ export default function Show({ activity }: Props) {
                                                     </tr>
                                                 </thead>
                                                 <tbody>
-                                                    {s.laps.map((lap, j) => {
-                                                        const lengths = s.lapLengths[j] ?? [];
+                                                    {laps.map((lap, j) => {
+                                                        const lengths = lapLengths[j] ?? [];
                                                         const expandable = lengths.length > 0;
                                                         const key = `${i}-${j}`;
                                                         const open = expanded.has(key);
