@@ -135,6 +135,7 @@ export default function RouteMap({ route, hoveredTime, focusInterval, onClearFoc
         layer: LayerGroup;
         markers: Leaflet.CircleMarker[];
         hoverMarker: Leaflet.CircleMarker;
+        fitPoints: (points: Route['points']) => void;
     } | null>(null);
     const [selected, setSelected] = useState<string | null>(null);
     const active = selected ?? route.gradients[0]?.key ?? 'solid';
@@ -152,13 +153,14 @@ export default function RouteMap({ route, hoveredTime, focusInterval, onClearFoc
     useEffect(() => {
         if (!ref.current || route.points.length < 2) return;
         let cancelled = false;
-        let map: Map | undefined;
+        let mapToRemove: Map | undefined;
         const scheme = window.matchMedia(DARK_QUERY);
         let onSchemeChange: (() => void) | undefined;
 
         void import('leaflet').then((L) => {
             if (cancelled || !ref.current) return;
-            map = L.map(ref.current, { preferCanvas: true });
+            const map = L.map(ref.current, { preferCanvas: true });
+            mapToRemove = map;
             const container = map.getContainer();
             const tilePane = map.getPane('tilePane');
             L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -172,6 +174,17 @@ export default function RouteMap({ route, hoveredTime, focusInterval, onClearFoc
             };
             onSchemeChange();
             scheme.addEventListener('change', onSchemeChange);
+            let fittedPoints: Route['points'] | undefined;
+            const fitPoints = (points: Route['points']) => {
+                if (points.length === 0 || points === fittedPoints) return;
+                if (points.length === 1) {
+                    map.setView(points[0], map.getMaxZoom());
+                } else {
+                    map.fitBounds(L.latLngBounds(points), { padding: [24, 24] });
+                }
+                fittedPoints = points;
+            };
+            fitPoints(route.points);
             const layer = L.layerGroup().addTo(map);
             const opts = { radius: 6, color: '#ffffff', weight: 2, fillOpacity: 1 };
             const markers = [
@@ -184,14 +197,14 @@ export default function RouteMap({ route, hoveredTime, focusInterval, onClearFoc
                 fillColor: '#2563eb',
                 interactive: false,
             });
-            setCtx({ L, map, layer, markers, hoverMarker });
+            setCtx({ L, map, layer, markers, hoverMarker, fitPoints });
         });
 
         return () => {
             cancelled = true;
             if (onSchemeChange) scheme.removeEventListener('change', onSchemeChange);
             setCtx(null);
-            map?.remove();
+            mapToRemove?.remove();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -200,17 +213,11 @@ export default function RouteMap({ route, hoveredTime, focusInterval, onClearFoc
         if (!ctx || route.points.length < 2) return;
         drawRoute(ctx.L, ctx.layer, route.points, gradient);
         ctx.markers.forEach((m) => m.bringToFront());
-        ctx.hoverMarker.bringToFront();
+        if (ctx.map.hasLayer(ctx.hoverMarker)) ctx.hoverMarker.bringToFront();
     }, [ctx, route.points, gradient]);
 
     useEffect(() => {
-        if (!ctx || route.points.length < 2) return;
-        const points = focusedPoints?.length ? focusedPoints : route.points;
-        if (points.length === 1) {
-            ctx.map.setView(points[0], ctx.map.getMaxZoom());
-        } else {
-            ctx.map.fitBounds(ctx.L.latLngBounds(points), { padding: [24, 24] });
-        }
+        ctx?.fitPoints(focusedPoints?.length ? focusedPoints : route.points);
     }, [ctx, focusedPoints, route.points]);
 
     useEffect(() => {
