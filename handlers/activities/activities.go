@@ -44,6 +44,11 @@ type lapColumn struct {
 	Label string `json:"label"`
 }
 
+type lapInterval struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+}
+
 type hrZone struct {
 	Zone    int     `json:"zone"`
 	Range   string  `json:"range"`
@@ -60,6 +65,7 @@ type session struct {
 	HeartRateZonesSource string         `json:"heartRateZonesSource"`
 	LapColumns           []lapColumn    `json:"lapColumns"`
 	Laps                 [][]string     `json:"laps"`
+	LapIntervals         []lapInterval  `json:"lapIntervals"`
 	LengthColumns        []lapColumn    `json:"lengthColumns"`
 	LapLengths           [][][]string   `json:"lapLengths"`
 	Route                sports.Route   `json:"route"`
@@ -222,8 +228,11 @@ func Show(r *web.Request) *web.Response {
 		sv.LapColumns = columns(d.Laps)
 		sv.LengthColumns = columns(d.Lengths)
 		sv.Laps = rows(d.Laps, lapSegs)
+		sv.LapIntervals = make([]lapInterval, len(lapSegs))
 		sv.LapLengths = make([][][]string, len(lapSegs))
 		for j, ls := range lapSegs {
+			start := ls.StartTime.Sub(s.StartTime).Seconds()
+			sv.LapIntervals[j] = lapInterval{Start: math.Round(start), End: math.Round(start + ls.ElapsedTime.Seconds())}
 			sv.LapLengths[j] = rows(d.Lengths, sports.LengthSegments(ls))
 		}
 		sv.Route = sports.BuildRoute(a, s)
