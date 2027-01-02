@@ -105,12 +105,6 @@ function fileMetadataFields(metadata?: FileMetadata) {
 
 function toMarkdown(activity: Props['activity']): string {
     const lines = [`Below is a Garmin activity (${activity.id}) exported from my FIT file. Please analyze it.`, ''];
-    const metadata = fileMetadataFields(activity.fileMetadata);
-    if (metadata.length > 0) {
-        lines.push('## Device / FIT file', '');
-        for (const { label, value } of metadata) lines.push(`- ${label}: ${value}`);
-        lines.push('');
-    }
     for (const s of activity.sessions) {
         const sport = s.subSport ? `${s.sport} (${s.subSport})` : s.sport;
         lines.push(`## ${sport} — ${s.start} (UTC)`, '');
