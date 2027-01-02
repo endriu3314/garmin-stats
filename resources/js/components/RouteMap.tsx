@@ -1,5 +1,5 @@
 import 'leaflet/dist/leaflet.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
 import type { LayerGroup, Map } from 'leaflet';
 
@@ -13,7 +13,15 @@ interface RouteGradient {
 
 interface Route {
     points: [number, number][];
+    time: number[];
     gradients: RouteGradient[];
+}
+
+interface Props {
+    route: Route;
+    hoveredTime?: number | null;
+    focusInterval?: { start: number; end: number } | null;
+    onClearFocus?: () => void;
 }
 
 const GRAY = '#9ca3af';
@@ -108,28 +116,51 @@ function drawRoute(L: typeof Leaflet, layer: LayerGroup, points: [number, number
     flush();
 }
 
-export default function RouteMap({ route }: { route: Route }) {
+function nearestPoint(times: number[], time: number): number {
+    let lo = 0;
+    let hi = times.length;
+    while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (times[mid] < time) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo > 0 && (lo === times.length || time - times[lo - 1] <= times[lo] - time) ? lo - 1 : lo;
+}
+
+export default function RouteMap({ route, hoveredTime, focusInterval, onClearFocus }: Props) {
     const ref = useRef<HTMLDivElement>(null);
     const [ctx, setCtx] = useState<{
         L: typeof Leaflet;
         map: Map;
         layer: LayerGroup;
         markers: Leaflet.CircleMarker[];
+        hoverMarker: Leaflet.CircleMarker;
+        fitPoints: (points: Route['points']) => void;
     } | null>(null);
     const [selected, setSelected] = useState<string | null>(null);
     const active = selected ?? route.gradients[0]?.key ?? 'solid';
     const gradient = route.gradients.find((g) => g.key === active) ?? null;
+    const legend = useMemo(() => (gradient ? scale(gradient) : null), [gradient]);
+    const { start, end } = focusInterval ?? {};
+    const focusedPoints = useMemo(
+        () =>
+            start == null || end == null
+                ? null
+                : route.points.filter((_, i) => route.time[i] >= start && route.time[i] <= end),
+        [route.points, route.time, start, end],
+    );
 
     useEffect(() => {
         if (!ref.current || route.points.length < 2) return;
         let cancelled = false;
-        let map: Map | undefined;
+        let mapToRemove: Map | undefined;
         const scheme = window.matchMedia(DARK_QUERY);
         let onSchemeChange: (() => void) | undefined;
 
         void import('leaflet').then((L) => {
             if (cancelled || !ref.current) return;
-            map = L.map(ref.current, { preferCanvas: true });
+            const map = L.map(ref.current, { preferCanvas: true });
+            mapToRemove = map;
             const container = map.getContainer();
             const tilePane = map.getPane('tilePane');
             L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -143,21 +174,37 @@ export default function RouteMap({ route }: { route: Route }) {
             };
             onSchemeChange();
             scheme.addEventListener('change', onSchemeChange);
+            let fittedPoints: Route['points'] | undefined;
+            const fitPoints = (points: Route['points']) => {
+                if (points.length === 0 || points === fittedPoints) return;
+                if (points.length === 1) {
+                    map.setView(points[0], map.getMaxZoom());
+                } else {
+                    map.fitBounds(L.latLngBounds(points), { padding: [24, 24] });
+                }
+                fittedPoints = points;
+            };
+            fitPoints(route.points);
             const layer = L.layerGroup().addTo(map);
             const opts = { radius: 6, color: '#ffffff', weight: 2, fillOpacity: 1 };
             const markers = [
                 L.circleMarker(route.points[0], { ...opts, fillColor: '#22c55e' }).addTo(map),
                 L.circleMarker(route.points[route.points.length - 1], { ...opts, fillColor: '#ef4444' }).addTo(map),
             ];
-            map.fitBounds(L.latLngBounds(route.points), { padding: [24, 24] });
-            setCtx({ L, map, layer, markers });
+            const hoverMarker = L.circleMarker(route.points[0], {
+                ...opts,
+                radius: 8,
+                fillColor: '#2563eb',
+                interactive: false,
+            });
+            setCtx({ L, map, layer, markers, hoverMarker, fitPoints });
         });
 
         return () => {
             cancelled = true;
             if (onSchemeChange) scheme.removeEventListener('change', onSchemeChange);
             setCtx(null);
-            map?.remove();
+            mapToRemove?.remove();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -166,9 +213,25 @@ export default function RouteMap({ route }: { route: Route }) {
         if (!ctx || route.points.length < 2) return;
         drawRoute(ctx.L, ctx.layer, route.points, gradient);
         ctx.markers.forEach((m) => m.bringToFront());
+        if (ctx.map.hasLayer(ctx.hoverMarker)) ctx.hoverMarker.bringToFront();
     }, [ctx, route.points, gradient]);
 
-    const legend = gradient ? scale(gradient) : null;
+    useEffect(() => {
+        ctx?.fitPoints(focusedPoints?.length ? focusedPoints : route.points);
+    }, [ctx, focusedPoints, route.points]);
+
+    useEffect(() => {
+        if (!ctx) return;
+        const point =
+            hoveredTime == null || route.time.length === 0
+                ? undefined
+                : route.points[nearestPoint(route.time, hoveredTime)];
+        if (point) {
+            ctx.hoverMarker.setLatLng(point).addTo(ctx.map).bringToFront();
+        } else {
+            ctx.hoverMarker.remove();
+        }
+    }, [ctx, hoveredTime, route.points, route.time]);
 
     return (
         <div>
@@ -188,6 +251,20 @@ export default function RouteMap({ route }: { route: Route }) {
                         {g.label}
                     </button>
                 ))}
+                {focusedPoints?.length === 0 && (
+                    <span className="self-center px-2 text-xs text-[#706f6c] dark:text-[#A1A09A]">
+                        No GPS points in lap
+                    </span>
+                )}
+                {focusInterval && onClearFocus && (
+                    <button
+                        type="button"
+                        onClick={onClearFocus}
+                        className="ml-auto rounded-md px-2.5 py-1 text-xs font-medium underline"
+                    >
+                        Reset zoom
+                    </button>
+                )}
             </div>
             <div ref={ref} className="h-96 w-full" />
             {gradient && legend && (

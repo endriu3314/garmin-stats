@@ -224,6 +224,9 @@ func TestBuildRoute(t *testing.T) {
 	if route.Points[0] != [2]float64{41.90952, -25.14571} {
 		t.Errorf("point 0 = %v", route.Points[0])
 	}
+	if !slices.Equal(route.Time, []float64{0, 10, 20}) {
+		t.Errorf("route time = %v, want [0 10 20]", route.Time)
+	}
 
 	var keys []string
 	for _, g := range route.Gradients {
@@ -264,11 +267,28 @@ func TestBuildRoutePace(t *testing.T) {
 	}
 }
 
+func TestBuildRouteTimeWithUnpositionedAndOutOfOrderRecords(t *testing.T) {
+	a := fit.NewActivity(mustDecodeFIT(t, routeFixture(2, []uint32{8350, 8450, 8550}))[0])
+	a.Records[1].HasPosition = false
+	a.Records[0], a.Records[2] = a.Records[2], a.Records[0]
+	route := sports.BuildRoute(a, a.Sessions[0])
+
+	if !slices.Equal(route.Time, []float64{0, 20}) {
+		t.Errorf("route time = %v, want [0 20]", route.Time)
+	}
+	if !slices.Equal(route.Points, [][2]float64{{41.90952, -25.14571}, {41.90953, -25.14573}}) {
+		t.Errorf("route points = %v, want the positioned points in timestamp order", route.Points)
+	}
+}
+
 func TestBuildRouteNoMap(t *testing.T) {
 	a := fit.NewActivity(mustDecodeFIT(t, swimFixture())[0])
 	route := sports.BuildRoute(a, a.Sessions[0])
 	if len(route.Points) != 0 || len(route.Gradients) != 0 {
 		t.Errorf("swim route = %v points, %v gradients", len(route.Points), len(route.Gradients))
+	}
+	if len(route.Time) != 0 {
+		t.Errorf("swim route time = %v, want no timestamps", route.Time)
 	}
 }
 

@@ -59,8 +59,9 @@ func TestActivityShow(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string][]byte{
-		"ride.fit": fixture,
-		"swim.fit": swimFixture(),
+		"ride.fit":   fixture,
+		"swim.fit":   swimFixture(),
+		"no-lap.fit": routeFixture(2, []uint32{8350, 8450}),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			t.Fatal(err)
@@ -81,11 +82,13 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.lapColumns.4.key", "cadence").
 		AssertProp("activity.sessions.0.laps.0.2", "10.50 km").
 		AssertProp("activity.sessions.0.laps.0.4", "85 rpm").
+		AssertProp("activity.sessions.0.lapIntervals", []map[string]float64{{"start": 0, "end": 3600}}).
 		AssertProp("activity.sessions.0.lengthColumns", []string{}).
 		AssertProp("activity.sessions.0.lapLengths.0", []string{}).
 		AssertProp("activity.sessions.0.route.points.0", []float64{41.90952, -25.14571}).
 		AssertProp("activity.sessions.0.route.points.2", []float64{41.90953, -25.14573}).
 		AssertPropMissing("activity.sessions.0.route.points.3").
+		AssertProp("activity.sessions.0.route.time", []float64{0, 10, 20}).
 		AssertProp("activity.sessions.0.route.gradients.0.key", "speed").
 		AssertProp("activity.sessions.0.route.gradients.1.key", "heartRate").
 		AssertProp("activity.sessions.0.route.gradients.2.key", "elevation").
@@ -122,6 +125,12 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.laps.2.4", "50").
 		AssertProp("activity.sessions.0.laps.3.4", "50").
 		AssertPropMissing("activity.sessions.0.laps.4").
+		AssertProp("activity.sessions.0.lapIntervals", []map[string]float64{
+			{"start": 0, "end": 600},
+			{"start": 600, "end": 660},
+			{"start": 660, "end": 900},
+			{"start": 1200, "end": 1800},
+		}).
 		AssertProp("activity.sessions.0.lengthColumns.0.key", "stroke").
 		AssertProp("activity.sessions.0.lapLengths.0.0.0", "freestyle").
 		AssertProp("activity.sessions.0.lapLengths.0.2.0", "Rest").
@@ -129,6 +138,7 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.lapLengths.1", []string{}).
 		AssertPropMissing("activity.sessions.0.lapLengths.0.4").
 		AssertProp("activity.sessions.0.route.points", []string{}).
+		AssertProp("activity.sessions.0.route.time", []float64{}).
 		AssertProp("activity.sessions.0.route.gradients", []string{}).
 		AssertProp("activity.sessions.0.series.time", []string{}).
 		AssertProp("activity.sessions.0.series.distance", []string{}).
@@ -165,6 +175,11 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.swim.strokes.1.stroke", "drill").
 		AssertProp("activity.sessions.0.swim.strokes.1.distance", 25.0).
 		AssertPropMissing("activity.sessions.0.swim.strokes.2")
+
+	client.Get("/activities/no-lap").
+		AssertOK().
+		AssertInertia("Activities/Show").
+		AssertProp("activity.sessions.0.lapIntervals", []any{})
 
 	client.Get("/activities/missing").AssertNotFound()
 	client.Get("/activities/..%2F.env").AssertNotFound()

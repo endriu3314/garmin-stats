@@ -295,11 +295,12 @@ type RouteGradient struct {
 
 type Route struct {
 	Points    [][2]float64    `json:"points"`
+	Time      []float64       `json:"time"`
 	Gradients []RouteGradient `json:"gradients"`
 }
 
 func BuildRoute(a fit.Activity, s fit.Session) Route {
-	route := Route{Points: make([][2]float64, 0), Gradients: make([]RouteGradient, 0)}
+	route := Route{Points: make([][2]float64, 0), Time: make([]float64, 0), Gradients: make([]RouteGradient, 0)}
 	d := For(s.Sport)
 	if !d.HasMap() {
 		return route
@@ -310,6 +311,10 @@ func BuildRoute(a fit.Activity, s fit.Session) Route {
 			records = append(records, r)
 		}
 	}
+	compareTime := func(a, b fit.Record) int { return a.Timestamp.Compare(b.Timestamp) }
+	if !slices.IsSortedFunc(records, compareTime) {
+		slices.SortStableFunc(records, compareTime)
+	}
 	cols := make([][]*float64, len(d.Gradients))
 	for i := range cols {
 		cols[i] = make([]*float64, len(records))
@@ -319,6 +324,7 @@ func BuildRoute(a fit.Activity, s fit.Session) Route {
 			math.Round(r.Latitude*1e5) / 1e5,
 			math.Round(r.Longitude*1e5) / 1e5,
 		})
+		route.Time = append(route.Time, math.Round(r.Timestamp.Sub(s.StartTime).Seconds()))
 		for i, g := range d.Gradients {
 			if v, ok := g.value(r); ok {
 				v = math.Round(v*10) / 10

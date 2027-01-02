@@ -37,10 +37,12 @@ interface Session {
     heartRateZonesSource: string;
     lapColumns: LapColumn[];
     laps: string[][];
+    lapIntervals: { start: number; end: number }[];
     lengthColumns: LapColumn[];
     lapLengths: string[][][];
     route: {
         points: [number, number][];
+        time: number[];
         gradients: RouteGradient[];
     };
     swim: Swim;
@@ -114,6 +116,16 @@ export default function Show({ activity }: Props) {
     const first = activity.sessions[0];
     const [copied, setCopied] = useState(false);
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
+    const [hoveredTime, setHoveredTime] = useState<Record<number, number | null>>({});
+    const [selectedLap, setSelectedLap] = useState<Record<number, number | null>>({});
+
+    const hoverSession = (session: number, time: number | null) =>
+        setHoveredTime((prev) => ((prev[session] ?? null) === time ? prev : { ...prev, [session]: time }));
+
+    const focusLap = (session: number, lap: number | null) => {
+        hoverSession(session, null);
+        setSelectedLap((prev) => ({ ...prev, [session]: prev[session] === lap ? null : lap }));
+    };
 
     const toggleLap = (key: string) =>
         setExpanded((prev) => {
@@ -163,6 +175,13 @@ export default function Show({ activity }: Props) {
                         const hasSwim = s.swim.lengths.length > 0;
                         const hasSwimHr = hasSwimHeartRate(s.swim);
                         const hasZones = s.heartRateZones.length > 0;
+                        const hasMap = s.route.points.length > 1;
+                        const hasCharts = s.series.channels.length > 0;
+                        const focusedLap = selectedLap[i];
+                        const interval = focusedLap == null ? null : s.lapIntervals[focusedLap];
+                        const focusInterval =
+                            interval && focusedLap != null ? { ...interval, lap: focusedLap + 1 } : null;
+                        const clearFocus = () => focusLap(i, null);
                         return (
                             <section key={i} className="mt-6">
                                 {activity.sessions.length > 1 && (
@@ -200,18 +219,29 @@ export default function Show({ activity }: Props) {
                                     </div>
                                 )}
 
-                                {s.route.points.length > 1 && (
+                                {hasMap && (
                                     <div className="mt-6">
                                         <h3 className="text-lg font-medium">Map</h3>
                                         <div className="relative z-0 isolate mt-3 overflow-hidden rounded-lg border border-[#e3e3e0] dark:border-[#3E3E3A]">
-                                            <RouteMap key={`${activity.id}-${i}`} route={s.route} />
+                                            <RouteMap
+                                                key={`${activity.id}-${i}`}
+                                                route={s.route}
+                                                hoveredTime={hoveredTime[i]}
+                                                focusInterval={focusInterval}
+                                                onClearFocus={clearFocus}
+                                            />
                                         </div>
                                     </div>
                                 )}
 
-                                {s.series.channels.length > 0 && (
+                                {hasCharts && (
                                     <div className="mt-6">
-                                        <ActivityCharts series={s.series} />
+                                        <ActivityCharts
+                                            series={s.series}
+                                            onHoverTime={hasMap ? (time) => hoverSession(i, time) : undefined}
+                                            focusInterval={focusInterval}
+                                            onClearFocus={clearFocus}
+                                        />
                                     </div>
                                 )}
 
@@ -266,7 +296,18 @@ export default function Show({ activity }: Props) {
 
                                 {s.laps.length > 0 && (
                                     <div className="mt-6">
-                                        <h3 className="text-lg font-medium">Laps</h3>
+                                        <div className="flex items-center gap-3">
+                                            <h3 className="text-lg font-medium">Laps</h3>
+                                            {focusInterval && (
+                                                <button
+                                                    type="button"
+                                                    onClick={clearFocus}
+                                                    className="text-xs font-medium underline"
+                                                >
+                                                    Reset zoom
+                                                </button>
+                                            )}
+                                        </div>
                                         <div className="mt-3 overflow-x-auto rounded-lg border border-[#e3e3e0] bg-white dark:border-[#3E3E3A] dark:bg-[#161615]">
                                             <table className="w-full min-w-[680px] text-sm">
                                                 <thead>
@@ -288,13 +329,19 @@ export default function Show({ activity }: Props) {
                                                         const expandable = lengths.length > 0;
                                                         const key = `${i}-${j}`;
                                                         const open = expanded.has(key);
+                                                        const focusable = (hasMap || hasCharts) && !!s.lapIntervals[j];
+                                                        const selected = focusedLap === j;
                                                         return (
                                                             <Fragment key={j}>
                                                                 <tr
                                                                     onClick={
-                                                                        expandable ? () => toggleLap(key) : undefined
+                                                                        focusable
+                                                                            ? () => focusLap(i, j)
+                                                                            : expandable
+                                                                              ? () => toggleLap(key)
+                                                                              : undefined
                                                                     }
-                                                                    className={`border-b border-[#e3e3e0] last:border-0 odd:bg-[#FDFDFC] even:bg-white hover:bg-[#f6f6f4] dark:border-[#3E3E3A] dark:odd:bg-[#161615] dark:even:bg-[#1a1a19] dark:hover:bg-[#232322] ${expandable ? 'cursor-pointer' : ''}`}
+                                                                    className={`border-b border-[#e3e3e0] last:border-0 dark:border-[#3E3E3A] ${selected ? 'bg-sky-100 dark:bg-sky-500/20' : 'odd:bg-[#FDFDFC] even:bg-white hover:bg-[#f6f6f4] dark:odd:bg-[#161615] dark:even:bg-[#1a1a19] dark:hover:bg-[#232322]'} ${focusable || expandable ? 'cursor-pointer' : ''}`}
                                                                 >
                                                                     <td className="px-4 py-2.5">
                                                                         <span className="flex items-center gap-1.5">
@@ -320,7 +367,22 @@ export default function Show({ activity }: Props) {
                                                                             ) : (
                                                                                 <span aria-hidden className="w-2.5" />
                                                                             )}
-                                                                            {j + 1}
+                                                                            {focusable ? (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    aria-label={`Focus lap ${j + 1}`}
+                                                                                    aria-pressed={selected}
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        focusLap(i, j);
+                                                                                    }}
+                                                                                    className="font-medium hover:underline focus-visible:underline"
+                                                                                >
+                                                                                    {j + 1}
+                                                                                </button>
+                                                                            ) : (
+                                                                                j + 1
+                                                                            )}
                                                                         </span>
                                                                     </td>
                                                                     {lap.map((cell, k) => (
