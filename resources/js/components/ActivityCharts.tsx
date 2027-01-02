@@ -171,7 +171,6 @@ export default function ActivityCharts({ series }: { series: Series }) {
                                                 fill={color}
                                                 fillOpacity={0.2}
                                                 dot={false}
-                                                connectNulls
                                                 isAnimationActive={false}
                                             />
                                         ) : (
@@ -181,7 +180,6 @@ export default function ActivityCharts({ series }: { series: Series }) {
                                                 stroke={color}
                                                 strokeWidth={1.5}
                                                 dot={false}
-                                                connectNulls
                                                 isAnimationActive={false}
                                             />
                                         )}
