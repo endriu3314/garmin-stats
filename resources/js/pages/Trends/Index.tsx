@@ -16,7 +16,19 @@ interface Activity {
     hrZoneSeconds: number[];
 }
 
-const bestKeys = ['distance-1k', 'distance-5k', 'distance-10k', 'power-20m', 'power-5m'] as const;
+const bestKeys = [
+    'swim-50m',
+    'swim-100m',
+    'swim-200m',
+    'swim-400m',
+    'swim-1000m',
+    'swim-1500m',
+    'distance-1k',
+    'distance-5k',
+    'distance-10k',
+    'power-20m',
+    'power-5m',
+] as const;
 type BestKey = (typeof bestKeys)[number];
 
 interface PersonalBest {
@@ -132,17 +144,14 @@ function aggregate(activities: Activity[], period: Period) {
     return { summary, buckets };
 }
 
-function overallBests(bests: PersonalBest[], sport: string): PersonalBest[] {
-    const winners = new Map<BestKey, PersonalBest>();
-    for (const best of bests) {
-        if (sport !== 'all' && sport !== best.sport) continue;
-        const previous = winners.get(best.key);
-        const direction = best.key.startsWith('power-') ? 1 : -1;
-        if (!previous || (best.rawValue - previous.rawValue) * direction > 0) {
-            winners.set(best.key, best);
-        }
-    }
-    return bestKeys.flatMap((key) => winners.get(key) ?? []);
+function bestsBySport(bests: PersonalBest[], sport: string) {
+    return [...new Set(bests.map((best) => best.sport))]
+        .filter((name) => sport === 'all' || sport === name)
+        .sort()
+        .map((name) => ({
+            sport: name,
+            bests: bestKeys.flatMap((key) => bests.find((best) => best.sport === name && best.key === key) ?? []),
+        }));
 }
 
 function periodLabel(start: number, period: Period): string {
@@ -282,7 +291,7 @@ export default function Index({ activities, personalBests, skipped }: Props) {
     const filtered = sport === 'all' ? activities : activities.filter((a) => a.sport === sport);
     const { summary, buckets } = aggregate(filtered, period);
     const hasZoneTime = buckets.some((bucket) => bucket.hrZoneSeconds.some((seconds) => seconds > 0));
-    const bests = overallBests(personalBests, sport);
+    const bestGroups = bestsBySport(personalBests, sport);
     const summaryItems = [
         { label: 'Activities', value: filtered.length },
         ...volumeMetrics.map((m) => ({ label: m.label, value: m.format(summary[m.key]) })),
@@ -383,39 +392,41 @@ export default function Index({ activities, personalBests, skipped }: Props) {
                         <h2 id="bests-heading" className="text-lg font-medium">
                             Personal bests
                         </h2>
-                        {bests.length === 0 ? (
-                            <p className={`text-sm ${muted}`}>
-                                No qualifying distance or power efforts for this selection.
-                            </p>
+                        {bestGroups.length === 0 ? (
+                            <p className={`text-sm ${muted}`}>No qualifying efforts for this selection.</p>
                         ) : (
-                            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                {bests.map((best) => (
-                                    <li key={best.key} className={card}>
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <h3 className="text-sm font-medium">
-                                                <Link
-                                                    href={`/activities/${encodeURIComponent(best.activityId)}`}
-                                                    className="underline-offset-4 hover:underline"
-                                                >
-                                                    {best.label}
-                                                </Link>
-                                            </h3>
-                                            <span
-                                                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${sportBadge(best.sport)}`}
-                                            >
-                                                {best.sport}
-                                            </span>
-                                        </div>
-                                        <p className="mt-2 text-xl font-medium tabular-nums">{best.value}</p>
-                                        <p className={`mt-1 text-xs ${muted}`}>
-                                            {best.detail} ·{' '}
-                                            <time dateTime={best.startedAt}>
-                                                {fullDate.format(new Date(best.startedAt))}
-                                            </time>
-                                        </p>
-                                    </li>
-                                ))}
-                            </ul>
+                            bestGroups.map((group) => (
+                                <div key={group.sport} className="flex flex-col gap-3">
+                                    <h3>
+                                        <span
+                                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${sportBadge(group.sport)}`}
+                                        >
+                                            {group.sport}
+                                        </span>
+                                    </h3>
+                                    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                        {group.bests.map((best) => (
+                                            <li key={best.key} className={card}>
+                                                <h4 className="text-sm font-medium">
+                                                    <Link
+                                                        href={`/activities/${encodeURIComponent(best.activityId)}`}
+                                                        className="underline-offset-4 hover:underline"
+                                                    >
+                                                        {best.label}
+                                                    </Link>
+                                                </h4>
+                                                <p className="mt-2 text-xl font-medium tabular-nums">{best.value}</p>
+                                                <p className={`mt-1 text-xs ${muted}`}>
+                                                    {best.detail} ·{' '}
+                                                    <time dateTime={best.startedAt}>
+                                                        {fullDate.format(new Date(best.startedAt))}
+                                                    </time>
+                                                </p>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            ))
                         )}
                     </section>
                 </main>

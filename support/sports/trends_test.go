@@ -113,3 +113,47 @@ func TestTrendsIgnoreIncompleteWindows(t *testing.T) {
 		})
 	}
 }
+
+func TestPoolBestsStopAtRestsAndDrills(t *testing.T) {
+	start := time.Date(2024, 11, 8, 12, 0, 0, 0, time.UTC)
+	session := fit.Session{
+		Sport:      fit.SportSwimming,
+		PoolLength: 25,
+		Summary:    fit.Summary{StartTime: start, ElapsedTime: time.Hour},
+	}
+	activity := fit.Activity{}
+	at := start
+	add := func(seconds int, active bool, stroke fit.SwimStroke, restAfter int) {
+		d := time.Duration(seconds) * time.Second
+		activity.Lengths = append(activity.Lengths, fit.Length{
+			StartTime: at, ElapsedTime: d, TimerTime: d, Active: active, Stroke: stroke, HasStroke: active,
+		})
+		at = at.Add(d + time.Duration(restAfter)*time.Second)
+	}
+	add(30, true, fit.StrokeFreestyle, 0)
+	add(28, true, fit.StrokeFreestyle, 20) // unrecorded rest
+	add(20, true, fit.StrokeFreestyle, 0)
+	add(5, false, 0, 0) // idle length
+	add(21, true, fit.StrokeFreestyle, 0)
+	add(1, true, fit.StrokeDrill, 0)
+	add(22, true, fit.StrokeFreestyle, 0)
+	add(26, true, fit.StrokeBackstroke, 0)
+
+	bests := SessionBests("swim", activity, session)
+	if len(bests) != 1 || bests[0].Key != "swim-50m" || bests[0].RawValue != 48 ||
+		bests[0].Value != "0:48.0" || bests[0].Detail != "1:36.0 /100m" {
+		t.Errorf("bests = %+v, want only a 48s 50 m", bests)
+	}
+
+	// A length split in two by the watch must not become a record.
+	add(11, true, fit.StrokeFreestyle, 0)
+	add(12, true, fit.StrokeFreestyle, 0)
+	if got := SessionBests("swim", activity, session); got[0].RawValue != 48 {
+		t.Errorf("bests with a split length = %+v, want 48s to stand", got)
+	}
+
+	session.PoolLength = 22.86
+	for _, best := range SessionBests("swim", activity, session) {
+		t.Errorf("unexpected best in a yard pool: %+v", best)
+	}
+}

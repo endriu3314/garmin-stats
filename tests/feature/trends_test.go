@@ -54,6 +54,21 @@ func TestTrendsIndex(t *testing.T) {
 		AssertPropMissing("skipped.1")
 }
 
+func TestTrendsIndexSwimmingBests(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "swim.fit"), swimFixture(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	client := tests.New(t, laraveltest.Env(map[string]string{"ACTIVITIES_DIR": dir}))
+	client.Get("/trends").
+		AssertOK().
+		AssertProp("personalBests.0.key", "swim-50m").
+		AssertProp("personalBests.0.sport", "swimming").
+		AssertProp("personalBests.0.value", "1:13.0").
+		AssertPropMissing("personalBests.1")
+}
+
 func TestTrendsIndexEmptyDir(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{"ACTIVITIES_DIR": t.TempDir()}))
 	client.Get("/trends").
