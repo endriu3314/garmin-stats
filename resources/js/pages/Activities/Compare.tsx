@@ -233,8 +233,20 @@ function CompareSessions({ left, right }: { left: ActivitySession; right: Activi
     );
 }
 
+function useSessionIndex(workout: ActivityDetail | null) {
+    const id = workout?.id;
+    const [selection, setSelection] = useState({ id, index: 0 });
+    if (id !== selection.id) {
+        setSelection({ id, index: 0 });
+    }
+    const index = id === selection.id && selection.index < (workout?.sessions.length ?? 0) ? selection.index : 0;
+    return { index, select: (index: number) => setSelection({ id, index }) };
+}
+
 export default function Compare({ activities, left, right }: Props) {
     const [loading, setLoading] = useState(false);
+    const sessionA = useSessionIndex(left);
+    const sessionB = useSessionIndex(right);
     const a = left?.id ?? '';
     const b = right?.id ?? '';
     const options = unionKeys(activities, [], (activity) => activity.id);
@@ -251,8 +263,8 @@ export default function Compare({ activities, left, right }: Props) {
             },
         );
     };
-    const firstA = left?.sessions[0];
-    const firstB = right?.sessions[0];
+    const selectedA = left?.sessions[sessionA.index];
+    const selectedB = right?.sessions[sessionB.index];
 
     return (
         <>
@@ -272,7 +284,9 @@ export default function Compare({ activities, left, right }: Props) {
                         {workouts.map(({ key, label, color }) => {
                             const id = key === 'a' ? a : b;
                             const other = key === 'a' ? b : a;
-                            const first = key === 'a' ? firstA : firstB;
+                            const sessions = (key === 'a' ? left : right)?.sessions ?? [];
+                            const selection = key === 'a' ? sessionA : sessionB;
+                            const selected = sessions[selection.index];
                             return (
                                 <div
                                     key={key}
@@ -285,37 +299,56 @@ export default function Compare({ activities, left, right }: Props) {
                                         <span className="size-2.5 rounded-full" style={{ backgroundColor: color }} />
                                         {label}
                                     </label>
-                                    <select
-                                        id={`workout-${key}`}
-                                        className={`${button} w-full min-w-0 border-l-4`}
-                                        style={{ borderLeftColor: color }}
-                                        value={id}
-                                        disabled={loading || options.length === 0}
-                                        onChange={(event) =>
-                                            key === 'a' ? visit(event.target.value, b) : visit(a, event.target.value)
-                                        }
-                                    >
-                                        {id && !options.some((activity) => activity.id === id) && (
-                                            <option value={id}>{id}</option>
+                                    <div className="flex w-full flex-wrap gap-2">
+                                        <select
+                                            id={`workout-${key}`}
+                                            className={`${button} min-w-0 flex-1 basis-40 border-l-4`}
+                                            style={{ borderLeftColor: color }}
+                                            value={id}
+                                            disabled={loading || options.length === 0}
+                                            onChange={(event) =>
+                                                key === 'a'
+                                                    ? visit(event.target.value, b)
+                                                    : visit(a, event.target.value)
+                                            }
+                                        >
+                                            {id && !options.some((activity) => activity.id === id) && (
+                                                <option value={id}>{id}</option>
+                                            )}
+                                            <option value="">Select a workout</option>
+                                            {options.map((activity) => (
+                                                <option
+                                                    key={activity.id}
+                                                    value={activity.id}
+                                                    disabled={activity.id === other && activity.id !== id}
+                                                >
+                                                    {activity.start} · {activity.sport} · {activity.distance} ·{' '}
+                                                    {activity.file}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        {sessions.length > 1 && (
+                                            <select
+                                                aria-label={`${label} session`}
+                                                className={`${button} max-w-full text-xs`}
+                                                value={selection.index}
+                                                disabled={loading}
+                                                onChange={(event) => selection.select(Number(event.target.value))}
+                                            >
+                                                {sessions.map((session, i) => (
+                                                    <option key={i} value={i}>
+                                                        Leg {i + 1} · {session.sport}
+                                                    </option>
+                                                ))}
+                                            </select>
                                         )}
-                                        <option value="">Select a workout</option>
-                                        {options.map((activity) => (
-                                            <option
-                                                key={activity.id}
-                                                value={activity.id}
-                                                disabled={activity.id === other && activity.id !== id}
-                                            >
-                                                {activity.start} · {activity.sport} · {activity.distance} ·{' '}
-                                                {activity.file}
-                                            </option>
-                                        ))}
-                                    </select>
+                                    </div>
                                     <div className="flex flex-wrap items-center gap-2">
-                                        {first && (
+                                        {selected && (
                                             <span
-                                                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${sportBadge(first.sport)}`}
+                                                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${sportBadge(selected.sport)}`}
                                             >
-                                                {first.sport}
+                                                {selected.sport}
                                             </span>
                                         )}
                                         {id && (
@@ -340,8 +373,8 @@ export default function Compare({ activities, left, right }: Props) {
                         </button>
                     </div>
 
-                    {firstA && firstB ? (
-                        <CompareSessions left={firstA} right={firstB} />
+                    {selectedA && selectedB ? (
+                        <CompareSessions left={selectedA} right={selectedB} />
                     ) : (
                         <p className={`text-sm ${muted}`}>
                             {a && b

@@ -74,3 +74,20 @@ func TestActivitiesCompare(t *testing.T) {
 		AssertInertia("Activities/Compare").
 		AssertProp("left.id", "compare")
 }
+
+func TestActivitiesCompareIncludesMultisportLegs(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "multisport.fit"), multisportFixture(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	client := tests.New(t, laraveltest.Env(map[string]string{"ACTIVITIES_DIR": dir}))
+	client.Get("/compare?b=multisport").
+		AssertOK().
+		AssertInertia("Activities/Compare").
+		AssertProp("right.sessions.0.sport", "swimming").
+		AssertProp("right.sessions.1.sport", "cycling").
+		AssertProp("right.sessions.0.laps.0.2", "250 m").
+		AssertProp("right.sessions.1.laps.0.2", "15.00 km").
+		AssertPropMissing("right.sessions.2")
+}
