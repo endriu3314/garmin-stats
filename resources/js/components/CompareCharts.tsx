@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { Series } from './ActivityCharts';
+import type { Series, SeriesChannel } from './ActivityCharts';
 import type { Swim } from './SwimCharts';
 import { card, formatClock, formatPace, muted, tick, tip } from './charts';
 import { unionKeys, workouts } from './comparison';
@@ -14,9 +14,13 @@ interface Point {
     b: number | null;
 }
 
-function channelSamples(series: Series, key: string, axis: Axis): Samples {
+function channelId(channel: SeriesChannel): string {
+    return `${channel.key}:${channel.unit}`;
+}
+
+function channelSamples(series: Series, id: string, axis: Axis): Samples {
     const samples: Samples = new Map();
-    const channel = series.channels.find((c) => c.key === key);
+    const channel = series.channels.find((c) => channelId(c) === id);
     if (channel) {
         series[axis].forEach((x, i) => {
             const value = channel.values[i] ?? null;
@@ -158,10 +162,10 @@ export default function CompareCharts({ left, right }: { left: Series; right: Se
     const [axis, setAxis] = useState<Axis>('distance');
     const hasDistance = [left, right].some((series) => series.channels.length && series.distance.some((x) => x > 0));
     const mode = hasDistance ? axis : 'time';
-    const channels = unionKeys(left.channels, right.channels, (c) => c.key);
+    const channels = unionKeys(left.channels, right.channels, channelId);
     const xTick = mode === 'distance' ? (km: number) => `${Number(km.toFixed(2))} km` : formatClock;
-    const samples = (series: Series, key: string) =>
-        mode === 'distance' && !series.distance.some((x) => x > 0) ? new Map() : channelSamples(series, key, mode);
+    const samples = (series: Series, id: string) =>
+        mode === 'distance' && !series.distance.some((x) => x > 0) ? new Map() : channelSamples(series, id, mode);
 
     return (
         <section className="flex flex-col gap-3">
@@ -184,17 +188,21 @@ export default function CompareCharts({ left, right }: { left: Series; right: Se
                     </div>
                     <ChartLegend />
                 </div>
-                {channels.map((c) => (
-                    <OverlayChart
-                        key={c.key}
-                        data={align(samples(left, c.key), samples(right, c.key))}
-                        label={c.label}
-                        unit={c.unit}
-                        xTick={xTick}
-                        reversed={c.invert}
-                        syncId={syncId}
-                    />
-                ))}
+                {channels.map((c) => {
+                    const id = channelId(c);
+                    const mixedUnits = channels.some((other) => other.key === c.key && other.unit !== c.unit);
+                    return (
+                        <OverlayChart
+                            key={id}
+                            data={align(samples(left, id), samples(right, id))}
+                            label={mixedUnits && c.unit ? `${c.label} (${c.unit})` : c.label}
+                            unit={c.unit}
+                            xTick={xTick}
+                            reversed={c.invert}
+                            syncId={syncId}
+                        />
+                    );
+                })}
             </div>
         </section>
     );
