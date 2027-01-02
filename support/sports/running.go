@@ -58,7 +58,7 @@ func BuildRunningDynamics(a fit.Activity, s fit.Session) *RunningDynamics {
 			return 0, false
 		}))
 	}
-	series := buildSeries(a.SessionRecords(s), s, gradients)
+	series := buildSeries(a.SessionRecords(s), s.StartTime, gradients)
 	if len(metrics) == 0 && len(series.Channels) == 0 {
 		return nil
 	}
