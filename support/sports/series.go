@@ -21,6 +21,9 @@ type SeriesChannel struct {
 	Avg    float64    `json:"avg"`
 	Max    float64    `json:"max"` // best (minimum) value when Invert is true
 	Values []*float64 `json:"values"`
+
+	// Avg and Max cover moving time; Elapsed covers pauses too.
+	Elapsed ChannelStats `json:"elapsed"`
 }
 
 type ChannelStats struct {
@@ -29,9 +32,11 @@ type ChannelStats struct {
 }
 
 type Series struct {
-	Time     []float64       `json:"time"`     // seconds since session start
-	Distance []float64       `json:"distance"` // km
-	Channels []SeriesChannel `json:"channels"`
+	Time       []float64       `json:"time"`       // seconds since session start
+	MovingTime []float64       `json:"movingTime"` // Time less the pauses before it
+	Paused     []bool          `json:"paused"`     // recorded while the timer was stopped
+	Distance   []float64       `json:"distance"`   // km
+	Channels   []SeriesChannel `json:"channels"`
 }
 
 func BuildSeries(a fit.Activity, s fit.Session) Series {
@@ -40,24 +45,24 @@ func BuildSeries(a fit.Activity, s fit.Session) Series {
 	if d.HasMap() {
 		records = a.SessionRecords(s)
 	}
-	return buildSeries(records, s.Summary, d.Gradients)
+	return buildSeries(records, s.Summary, d.Gradients, a.SessionPauses(s))
 }
 
-func buildSeries(records []fit.Record, summary fit.Summary, gradients []Gradient) Series {
-	series := Series{Time: []float64{}, Distance: []float64{}, Channels: []SeriesChannel{}}
+func buildSeries(records []fit.Record, summary fit.Summary, gradients []Gradient, pauses fit.Pauses) Series {
+	series := Series{Time: []float64{}, MovingTime: []float64{}, Paused: []bool{}, Distance: []float64{}, Channels: []SeriesChannel{}}
 	if len(records) == 0 {
 		return series
 	}
-	stats := channelStats(records, summary, gradients)
+	moving, elapsed := timeStats(records, summary, gradients, pauses)
 
-	runs, pauses := seriesRuns(records, gradients)
-	// The point budget can only be met if every run and pause fit.
-	points := min(len(records)+pauses, max(maxSeriesPoints, len(runs)+pauses))
+	runs, gaps := seriesRuns(records, gradients, pauses)
+	// The point budget can only be met if every run and gap fit.
+	points := min(len(records)+gaps, max(maxSeriesPoints, len(runs)+gaps))
 	cols := make([][]*float64, len(gradients))
 	for i := range cols {
 		cols[i] = make([]*float64, points)
 	}
-	extraPoints, extraRecords := points-pauses-len(runs), len(records)-len(runs)
+	extraPoints, extraRecords := points-gaps-len(runs), len(records)-len(runs)
 	seen, allocated := 0, 0
 	for i, run := range runs {
 		if i > 0 {
@@ -65,7 +70,11 @@ func buildSeries(records []fit.Record, summary fit.Summary, gradients []Gradient
 			next := run[0]
 			if gap := next.Timestamp.Sub(prev.Timestamp); gap > seriesPauseGap {
 				midpoint := prev.Timestamp.Add(gap / 2)
+				// A gap the timer explains takes no moving time, so it is not a break there.
+				paused := gap-(pauses.Before(next.Timestamp)-pauses.Before(prev.Timestamp)) <= seriesPauseGap
 				series.Time = append(series.Time, midpoint.Sub(summary.StartTime).Seconds())
+				series.MovingTime = append(series.MovingTime, (midpoint.Sub(summary.StartTime) - pauses.Before(midpoint)).Seconds())
+				series.Paused = append(series.Paused, paused)
 				series.Distance = append(series.Distance, (prev.Distance+next.Distance)/2000)
 			}
 		}
@@ -78,37 +87,52 @@ func buildSeries(records []fit.Record, summary fit.Summary, gradients []Gradient
 		}
 		for j := range buckets {
 			bucket := run[j*len(run)/buckets : (j+1)*len(run)/buckets]
-			series.appendBucket(summary.StartTime, bucket, gradients, cols)
+			series.appendBucket(summary.StartTime, bucket, gradients, pauses, cols)
 		}
 	}
 	for i, g := range gradients {
-		if stats[i] == nil {
+		if elapsed[i] == nil {
 			continue
 		}
-		series.Channels = append(series.Channels, SeriesChannel{
+		channel := SeriesChannel{
 			Key: g.Key, Label: g.Label, Unit: g.Unit, Invert: g.Invert,
-			Avg:    stats[i].Avg,
-			Max:    stats[i].Max,
-			Values: cols[i],
-		})
+			Values:  cols[i],
+			Elapsed: *elapsed[i],
+		}
+		if moving[i] != nil {
+			channel.Avg, channel.Max = moving[i].Avg, moving[i].Max
+		}
+		series.Channels = append(series.Channels, channel)
 	}
 	return series
 }
 
-// LapStats returns stats by channel key for the part of a session's records within a lap.
-func LapStats(sport fit.Sport, records []fit.Record, lap fit.Summary) map[string]ChannelStats {
+// timeStats returns channel stats for moving time and for elapsed time.
+func timeStats(records []fit.Record, summary fit.Summary, gradients []Gradient, pauses fit.Pauses) (moving, elapsed []*ChannelStats) {
+	running := slices.DeleteFunc(slices.Clone(records), func(r fit.Record) bool { return pauses.Contains(r.Timestamp) })
+	wallClock := Segment{Summary: summary}.Elapsed().Summary
+	return channelStats(running, summary, gradients), channelStats(records, wallClock, gradients)
+}
+
+// LapStats returns stats by channel key for the part of a session's records within
+// a lap, for moving time and for elapsed time.
+func LapStats(sport fit.Sport, records []fit.Record, lap fit.Summary, pauses fit.Pauses) (moving, elapsed map[string]ChannelStats) {
 	d := For(sport)
-	out := map[string]ChannelStats{}
 	if !d.HasMap() {
-		return out
+		return map[string]ChannelStats{}, map[string]ChannelStats{}
 	}
 	within := fit.Activity{Records: records}.SessionRecords(fit.Session{Summary: lap})
-	for i, stats := range channelStats(within, lap, d.Gradients) {
-		if stats != nil {
-			out[d.Gradients[i].Key] = *stats
+	byKey := func(stats []*ChannelStats) map[string]ChannelStats {
+		out := map[string]ChannelStats{}
+		for i, s := range stats {
+			if s != nil {
+				out[d.Gradients[i].Key] = *s
+			}
 		}
+		return out
 	}
-	return out
+	m, e := timeStats(within, lap, d.Gradients, pauses)
+	return byKey(m), byKey(e)
 }
 
 // channelStats is parallel to gradients, with nil where no record has a value.
@@ -154,16 +178,20 @@ func roundStat(v float64, unit string) float64 {
 	return math.Round(v)
 }
 
-func seriesRuns(records []fit.Record, gradients []Gradient) ([][]fit.Record, int) {
+// seriesRuns splits records at gaps, missing values and timer stops or restarts,
+// and counts the gaps.
+func seriesRuns(records []fit.Record, gradients []Gradient, pauses fit.Pauses) ([][]fit.Record, int) {
 	var runs [][]fit.Record
-	start, pauses := 0, 0
+	start, gaps := 0, 0
 	for i := 1; i < len(records); i++ {
 		prev, next := records[i-1], records[i]
-		pause := next.Timestamp.Sub(prev.Timestamp) > seriesPauseGap
-		if pause {
-			pauses++
+		gap := next.Timestamp.Sub(prev.Timestamp) > seriesPauseGap
+		if gap {
+			gaps++
 		}
-		if pause || slices.ContainsFunc(gradients, func(g Gradient) bool {
+		timer := pauses.Before(prev.Timestamp) != pauses.Before(next.Timestamp) ||
+			pauses.Contains(prev.Timestamp) != pauses.Contains(next.Timestamp)
+		if gap || timer || slices.ContainsFunc(gradients, func(g Gradient) bool {
 			_, hadValue := g.value(prev)
 			_, hasValue := g.value(next)
 			return hadValue != hasValue
@@ -172,18 +200,22 @@ func seriesRuns(records []fit.Record, gradients []Gradient) ([][]fit.Record, int
 			start = i
 		}
 	}
-	return append(runs, records[start:]), pauses
+	return append(runs, records[start:]), gaps
 }
 
-func (series *Series) appendBucket(start time.Time, bucket []fit.Record, gradients []Gradient, cols [][]*float64) {
+func (series *Series) appendBucket(start time.Time, bucket []fit.Record, gradients []Gradient, pauses fit.Pauses, cols [][]*float64) {
 	j := len(series.Time)
-	var t, dist float64
+	var t, moving, dist float64
 	for _, r := range bucket {
-		t += r.Timestamp.Sub(start).Seconds()
+		elapsed := r.Timestamp.Sub(start)
+		t += elapsed.Seconds()
+		moving += (elapsed - pauses.Before(r.Timestamp)).Seconds()
 		dist += r.Distance
 	}
 	n := float64(len(bucket))
 	series.Time = append(series.Time, math.Round(t/n))
+	series.MovingTime = append(series.MovingTime, math.Round(moving/n))
+	series.Paused = append(series.Paused, pauses.Contains(bucket[0].Timestamp))
 	series.Distance = append(series.Distance, math.Round(dist/n)/1000)
 	for i, g := range gradients {
 		if _, ok := g.value(bucket[0]); !ok {

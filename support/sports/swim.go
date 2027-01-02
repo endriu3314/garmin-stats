@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"time"
 
 	"app/support/fit"
 )
@@ -17,18 +18,27 @@ type SwimLength struct {
 	Strokes  int     `json:"strokes"`
 	Swolf    int     `json:"swolf"` // timer seconds + strokes; 0 if strokes == 0
 	Stroke   string  `json:"stroke"`
+
+	ElapsedDuration float64 `json:"elapsedDuration"`
+	ElapsedPace     float64 `json:"elapsedPace"`
 }
 
 type SwimInterval struct {
 	Start    float64 `json:"start"` // seconds from session start
 	Duration float64 `json:"duration"`
 	Rest     bool    `json:"rest"`
+	Paused   bool    `json:"paused"` // timer stopped; never also Rest
 	Stroke   string  `json:"stroke"` // stroke of the run ("mixed" only when lengths report it)
+
+	MovingStart    float64 `json:"movingStart"`
+	MovingDuration float64 `json:"movingDuration"`
 }
 
 type SwimHeartRate struct {
-	T   float64  `json:"t"` // seconds from session start
-	Bpm *float64 `json:"bpm"`
+	T       float64  `json:"t"` // seconds from session start
+	MovingT float64  `json:"movingT"`
+	Paused  bool     `json:"paused"`
+	Bpm     *float64 `json:"bpm"`
 }
 
 type SwimStrokeTotal struct {
@@ -36,6 +46,8 @@ type SwimStrokeTotal struct {
 	Lengths  int     `json:"lengths"`
 	Distance float64 `json:"distance"`
 	Duration float64 `json:"duration"`
+
+	ElapsedDuration float64 `json:"elapsedDuration"`
 }
 
 type Swim struct {
@@ -85,6 +97,15 @@ func BuildSwim(a fit.Activity, s fit.Session) Swim {
 		if l.Strokes > 0 {
 			sl.Swolf = int(math.Round(l.TimerTime.Seconds() + float64(l.Strokes)))
 		}
+		elapsed := Segment{Summary: fit.Summary{
+			ElapsedTime: l.ElapsedTime, TimerTime: l.TimerTime, AvgSpeed: l.AvgSpeed,
+		}, Lengths: []fit.Length{l}}
+		elapsed.Distance = s.PoolLength
+		elapsed = elapsed.Elapsed()
+		sl.ElapsedDuration = elapsed.TimerTime.Seconds()
+		if elapsed.AvgSpeed > 0 {
+			sl.ElapsedPace = math.Round(1000/elapsed.AvgSpeed) / 10
+		}
 		stroke := ""
 		if l.HasStroke {
 			stroke = l.Stroke.String()
@@ -100,6 +121,7 @@ func BuildSwim(a fit.Activity, s fit.Session) Swim {
 		t.Lengths++
 		t.Distance += s.PoolLength
 		t.Duration += l.TimerTime.Seconds()
+		t.ElapsedDuration += sl.ElapsedDuration
 	}
 
 	pushRest := func(start, duration float64) {
@@ -136,12 +158,17 @@ func BuildSwim(a fit.Activity, s fit.Session) Swim {
 		prevEnd = l.StartTime.Add(l.ElapsedTime)
 	}
 
-	hr := buildSeries(a.SessionRecords(s), s.Summary, []Gradient{gradientHeartRate})
+	pauses := a.SessionPauses(s)
+	swim.Intervals = splitAtPauses(coverPauses(swim.Intervals, s.StartTime, pauses), s.StartTime, pauses)
+
+	hr := buildSeries(a.SessionRecords(s), s.Summary, []Gradient{gradientHeartRate}, pauses)
 	if len(hr.Channels) > 0 {
 		for i, bpm := range hr.Channels[0].Values {
 			swim.HeartRate = append(swim.HeartRate, SwimHeartRate{
-				T:   hr.Time[i],
-				Bpm: bpm,
+				T:       hr.Time[i],
+				MovingT: hr.MovingTime[i],
+				Paused:  hr.Paused[i],
+				Bpm:     bpm,
 			})
 		}
 	}
@@ -154,4 +181,63 @@ func BuildSwim(a fit.Activity, s fit.Session) Swim {
 	})
 
 	return swim
+}
+
+// coverPauses stretches the timeline with rest so that pauses before the first
+// length or after the last one fall inside it.
+func coverPauses(intervals []SwimInterval, start time.Time, pauses fit.Pauses) []SwimInterval {
+	if len(intervals) == 0 || len(pauses) == 0 {
+		return intervals
+	}
+	if first := intervals[0].Start; pauses[0].Start.Sub(start).Seconds() < first {
+		if !intervals[0].Rest {
+			intervals = slices.Insert(intervals, 0, SwimInterval{Start: first, Rest: true})
+		}
+		intervals[0].Duration += intervals[0].Start
+		intervals[0].Start = 0
+	}
+	last := &intervals[len(intervals)-1]
+	end := last.Start + last.Duration
+	if to := pauses[len(pauses)-1].End.Sub(start).Seconds(); to > end {
+		if last.Rest {
+			last.Duration += to - end
+		} else {
+			intervals = append(intervals, SwimInterval{Start: end, Duration: to - end, Rest: true})
+		}
+	}
+	return intervals
+}
+
+// splitAtPauses cuts intervals where the timer stopped and restarted, and places
+// each resulting piece on the moving-time axis.
+func splitAtPauses(intervals []SwimInterval, start time.Time, pauses fit.Pauses) []SwimInterval {
+	at := func(offset float64) time.Time {
+		return start.Add(time.Duration(offset * float64(time.Second)))
+	}
+	out := []SwimInterval{}
+	add := func(in SwimInterval, from, to float64) {
+		if to <= from {
+			return
+		}
+		piece := in
+		piece.Start, piece.Duration = from, to-from
+		piece.MovingStart = from - pauses.Before(at(from)).Seconds()
+		piece.MovingDuration = to - pauses.Before(at(to)).Seconds() - piece.MovingStart
+		out = append(out, piece)
+	}
+	for _, in := range intervals {
+		from, end := in.Start, in.Start+in.Duration
+		for _, p := range pauses {
+			pauseStart := max(from, p.Start.Sub(start).Seconds())
+			pauseEnd := min(end, p.End.Sub(start).Seconds())
+			if pauseEnd <= pauseStart {
+				continue
+			}
+			add(in, from, pauseStart)
+			add(SwimInterval{Paused: true}, pauseStart, pauseEnd)
+			from = pauseEnd
+		}
+		add(in, from, end)
+	}
+	return out
 }

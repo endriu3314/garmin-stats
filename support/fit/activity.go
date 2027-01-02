@@ -12,6 +12,7 @@ type Activity struct {
 	Records     []Record
 	Lengths     []Length
 	TimeInZones []TimeInZone
+	TimerEvents []TimerEvent
 }
 
 type FileID struct {
@@ -129,6 +130,10 @@ func NewActivity(f File) Activity {
 					avgPower: 19, maxPower: 20, ascent: 21, descent: 22, calories: 11,
 				}),
 			})
+		case 21:
+			if e, ok := newTimerEvent(m); ok {
+				a.TimerEvents = append(a.TimerEvents, e)
+			}
 		case 20:
 			a.Records = append(a.Records, newRecord(m))
 		case 216:

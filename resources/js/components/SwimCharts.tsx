@@ -13,7 +13,7 @@ import {
     XAxis,
     YAxis,
 } from 'recharts';
-import { card, formatClock, formatPace, muted, tick, tip } from './charts';
+import { card, formatClock, formatPace, muted, tick, tip, type Pause, type TimeMode } from './charts';
 
 export interface SwimLength {
     index: number;
@@ -24,17 +24,24 @@ export interface SwimLength {
     strokes: number;
     swolf: number;
     stroke: string;
+    elapsedDuration: number;
+    elapsedPace: number;
 }
 
 export interface SwimInterval {
     start: number;
     duration: number;
     rest: boolean;
+    paused: boolean;
     stroke: string;
+    movingStart: number;
+    movingDuration: number;
 }
 
 export interface SwimHeartRate {
     t: number;
+    movingT: number;
+    paused: boolean;
     bpm: number | null;
 }
 
@@ -43,6 +50,7 @@ export interface SwimStrokeTotal {
     lengths: number;
     distance: number;
     duration: number;
+    elapsedDuration: number;
 }
 
 export interface Swim {
@@ -64,6 +72,7 @@ const STROKE_COLORS: Record<string, string> = {
 // Hatched "empty" look for rest periods, legible on light and dark cards.
 const REST_COLOR = '#a1a1aa';
 const REST_PATTERN = 'repeating-linear-gradient(-45deg, rgba(161,161,170,0.55) 0 3px, rgba(161,161,170,0.15) 3px 8px)';
+const PAUSED_COLOR = '#52525b';
 const SWOLF_COLOR = '#f53003';
 const HR_COLOR = '#ef4444';
 
@@ -75,12 +84,34 @@ function strokeLabel(stroke: string): string {
     return stroke === '' ? 'unknown' : stroke;
 }
 
+function inTimeMode(swim: Swim, timeMode: TimeMode): Swim {
+    if (timeMode === 'elapsed') return swim;
+    return {
+        lengths: swim.lengths,
+        intervals: swim.intervals
+            .filter((i) => !i.paused && i.movingDuration > 0)
+            .map((i) => ({ ...i, start: i.movingStart, duration: i.movingDuration })),
+        heartRate: swim.heartRate.filter((p) => !p.paused).map((p) => ({ ...p, t: p.movingT })),
+        strokes: swim.strokes,
+    };
+}
+
 function sessionEnd(swim: Swim): number {
     return Math.max(0, ...swim.intervals.map((i) => i.start + i.duration), ...swim.heartRate.map((p) => p.t));
 }
 
 function intervalStrokes(swim: Swim): string[] {
-    return [...new Set(swim.intervals.filter((i) => !i.rest).map((i) => i.stroke))];
+    return [...new Set(swim.intervals.filter((i) => !i.rest && !i.paused).map((i) => i.stroke))];
+}
+
+function intervalLabel(i: SwimInterval): string {
+    if (i.paused) return 'Paused';
+    return i.rest ? 'Rest' : strokeLabel(i.stroke);
+}
+
+function intervalColor(i: SwimInterval): string {
+    if (i.paused) return PAUSED_COLOR;
+    return i.rest ? REST_PATTERN : strokeColor(i.stroke);
 }
 
 export function hasSwimHeartRate(swim: Swim): boolean {
@@ -134,7 +165,8 @@ function StrokeTooltip({ active, payload }: TipProps) {
     );
 }
 
-export function SwimTimeline({ swim }: { swim: Swim }) {
+export function SwimTimeline({ swim: recorded, timeMode }: { swim: Swim; timeMode: TimeMode }) {
+    const swim = inTimeMode(recorded, timeMode);
     const intervalTotal = swim.intervals.reduce((sum, i) => sum + i.duration, 0);
     if (intervalTotal <= 0) return null;
     return (
@@ -145,11 +177,11 @@ export function SwimTimeline({ swim }: { swim: Swim }) {
                     {swim.intervals.map((i) => (
                         <div
                             key={i.start}
-                            title={`${i.rest ? 'Rest' : strokeLabel(i.stroke)} · ${formatClock(i.duration)}`}
+                            title={`${intervalLabel(i)} · ${formatClock(i.duration)}`}
                             className="h-full min-w-[2px]"
                             style={{
                                 flexGrow: i.duration,
-                                background: i.rest ? REST_PATTERN : strokeColor(i.stroke),
+                                background: intervalColor(i),
                             }}
                         />
                     ))}
@@ -160,6 +192,12 @@ export function SwimTimeline({ swim }: { swim: Swim }) {
                         <span className="h-2.5 w-2.5 rounded-sm" style={{ background: REST_PATTERN }} />
                         rest
                     </span>
+                    {swim.intervals.some((i) => i.paused) && (
+                        <span className="flex items-center gap-1.5">
+                            <span className="h-2.5 w-2.5 rounded-sm" style={{ background: PAUSED_COLOR }} />
+                            paused
+                        </span>
+                    )}
                     {intervalStrokes(swim).map((s) => (
                         <span key={s} className="flex items-center gap-1.5">
                             <span className="h-2.5 w-2.5 rounded-sm" style={{ background: strokeColor(s) }} />
@@ -173,13 +211,16 @@ export function SwimTimeline({ swim }: { swim: Swim }) {
     );
 }
 
-export function SwimLengthsChart({ swim }: { swim: Swim }) {
+export function SwimLengthsChart({ swim, timeMode }: { swim: Swim; timeMode: TimeMode }) {
     if (swim.lengths.length === 0) return null;
-    const data = swim.lengths.map((l) => ({
-        ...l,
-        paceBar: l.pace > 0 ? l.pace : null,
-        swolfLine: l.swolf > 0 ? l.swolf : null,
-    }));
+    const data = swim.lengths.map((l) => {
+        const shown = timeMode === 'elapsed' ? { ...l, duration: l.elapsedDuration, pace: l.elapsedPace } : l;
+        return {
+            ...shown,
+            paceBar: shown.pace > 0 ? shown.pace : null,
+            swolfLine: l.swolf > 0 ? l.swolf : null,
+        };
+    });
     const strokesUsed = [...new Set(swim.lengths.map((l) => l.stroke))];
     return (
         <div className="flex h-full flex-col">
@@ -246,14 +287,18 @@ export function SwimLengthsChart({ swim }: { swim: Swim }) {
     );
 }
 
-export function SwimStrokeBreakdown({ swim }: { swim: Swim }) {
+export function SwimStrokeBreakdown({ swim, timeMode }: { swim: Swim; timeMode: TimeMode }) {
     if (swim.strokes.length === 0) return null;
+    const strokes = swim.strokes.map((s) => ({
+        ...s,
+        duration: timeMode === 'elapsed' ? s.elapsedDuration : s.duration,
+    }));
     return (
         <div className="flex h-full flex-col">
             <h3 className="text-lg font-medium">Stroke breakdown</h3>
             <div className={`${card} mt-3 ${muted}`}>
-                <ResponsiveContainer width="100%" height={Math.max(90, swim.strokes.length * 36)}>
-                    <BarChart data={swim.strokes} layout="vertical" margin={{ top: 0, right: 8, bottom: 0, left: 8 }}>
+                <ResponsiveContainer width="100%" height={Math.max(90, strokes.length * 36)}>
+                    <BarChart data={strokes} layout="vertical" margin={{ top: 0, right: 8, bottom: 0, left: 8 }}>
                         <CartesianGrid stroke="currentColor" strokeOpacity={0.12} horizontal={false} />
                         <XAxis
                             type="number"
@@ -273,14 +318,14 @@ export function SwimStrokeBreakdown({ swim }: { swim: Swim }) {
                         />
                         <Tooltip content={<StrokeTooltip />} cursor={{ fill: 'currentColor', fillOpacity: 0.06 }} />
                         <Bar dataKey="distance" name="Distance" isAnimationActive={false}>
-                            {swim.strokes.map((s) => (
+                            {strokes.map((s) => (
                                 <Cell key={s.stroke} fill={strokeColor(s.stroke)} />
                             ))}
                         </Bar>
                     </BarChart>
                 </ResponsiveContainer>
                 <div className="mt-3 space-y-1 text-xs tabular-nums">
-                    {swim.strokes.map((s) => (
+                    {strokes.map((s) => (
                         <p key={s.stroke}>
                             <span
                                 className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm align-middle"
@@ -299,8 +344,23 @@ export function SwimStrokeBreakdown({ swim }: { swim: Swim }) {
     );
 }
 
-export function SwimHeartRateChart({ swim }: { swim: Swim }) {
+export function SwimHeartRateChart({
+    swim: recorded,
+    timeMode,
+    pauses,
+}: {
+    swim: Swim;
+    timeMode: TimeMode;
+    pauses: Pause[];
+}) {
+    const swim = inTimeMode(recorded, timeMode);
     if (!hasSwimHeartRate(swim)) return null;
+    // A lone sample would not show as a line.
+    const lone = swim.heartRate.map(
+        (p, i) => p.bpm !== null && swim.heartRate[i - 1]?.bpm == null && swim.heartRate[i + 1]?.bpm == null,
+    );
+    const dot = ({ cx, cy, index = 0 }: { cx?: number | null; cy?: number | null; index?: number }) =>
+        lone[index] ? <circle key={index} cx={cx ?? 0} cy={cy ?? 0} r={1.5} fill={HR_COLOR} /> : null;
     return (
         <div className="flex h-full flex-col">
             <h3 className="text-lg font-medium">Heart rate</h3>
@@ -336,6 +396,17 @@ export function SwimHeartRateChart({ swim }: { swim: Swim }) {
                                     fillOpacity={0.22}
                                 />
                             ))}
+                        {timeMode === 'elapsed' &&
+                            pauses.map((p) => (
+                                <ReferenceArea
+                                    key={`pause-${p.start}`}
+                                    x1={p.start}
+                                    x2={p.start + p.duration}
+                                    ifOverflow="hidden"
+                                    fill={PAUSED_COLOR}
+                                    fillOpacity={0.4}
+                                />
+                            ))}
                         <Tooltip content={<HeartRateTooltip />} />
                         <Area
                             type="monotone"
@@ -344,12 +415,15 @@ export function SwimHeartRateChart({ swim }: { swim: Swim }) {
                             strokeWidth={1.5}
                             fill={HR_COLOR}
                             fillOpacity={0.15}
-                            dot={false}
+                            dot={lone.includes(true) && dot}
                             isAnimationActive={false}
                         />
                     </AreaChart>
                 </ResponsiveContainer>
-                <p className="mt-2 text-xs">Shaded bands are rest intervals.</p>
+                <p className="mt-2 text-xs">
+                    Shaded bands are rest intervals
+                    {timeMode === 'elapsed' && pauses.length > 0 && '; darker bands are timer pauses'}.
+                </p>
             </div>
         </div>
     );

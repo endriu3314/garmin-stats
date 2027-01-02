@@ -1,4 +1,5 @@
 import type { ChannelStats, Series, SeriesChannel } from '../components/ActivityCharts';
+import type { Pause } from '../components/charts';
 import type { Swim } from '../components/SwimCharts';
 
 export interface ActivityRow {
@@ -46,10 +47,16 @@ export interface ActivitySession {
     route: {
         points: [number, number][];
         time: number[];
-        gradients: Omit<SeriesChannel, 'avg' | 'max'>[];
+        gradients: Omit<SeriesChannel, 'avg' | 'max' | 'elapsed'>[];
     };
     swim: Swim;
     series: Series;
+    elapsedMetrics: (LapColumn & { value: string })[];
+    elapsedLaps: string[][];
+    elapsedLapLengths: string[][][];
+    elapsedLapStats: Record<string, ChannelStats>[];
+    pauses: Pause[];
+    pausedTime: string;
 }
 
 export interface FileMetadata {

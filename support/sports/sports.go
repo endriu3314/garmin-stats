@@ -17,6 +17,15 @@ type Segment struct {
 	PoolLength float64
 }
 
+// Elapsed restates a segment's duration and average speed against wall-clock time.
+func (s Segment) Elapsed() Segment {
+	if s.ElapsedTime-s.TimerTime >= time.Second && s.Distance > 0 {
+		s.AvgSpeed = s.Distance / s.ElapsedTime.Seconds()
+	}
+	s.TimerTime = max(s.TimerTime, s.ElapsedTime)
+	return s
+}
+
 func SessionSegment(a fit.Activity, s fit.Session) Segment {
 	return Segment{
 		Sport:      s.Sport,

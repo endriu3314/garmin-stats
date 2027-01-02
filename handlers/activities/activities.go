@@ -73,6 +73,18 @@ type session struct {
 	Route                sports.Route                     `json:"route"`
 	Swim                 sports.Swim                      `json:"swim"`
 	Series               sports.Series                    `json:"series"`
+
+	ElapsedMetrics    []sports.Value                   `json:"elapsedMetrics"`
+	ElapsedLaps       [][]string                       `json:"elapsedLaps"`
+	ElapsedLapLengths [][][]string                     `json:"elapsedLapLengths"`
+	ElapsedLapStats   []map[string]sports.ChannelStats `json:"elapsedLapStats"`
+	Pauses            []pause                          `json:"pauses"`
+	PausedTime        string                           `json:"pausedTime"` // empty when elapsed and timer time match
+}
+
+type pause struct {
+	Start    float64 `json:"start"` // seconds from session start
+	Duration float64 `json:"duration"`
 }
 
 type fileMetadata struct {
@@ -248,12 +260,31 @@ func FindDetail(ctx context.Context, dir, id string) (*Detail, error) {
 		sv.LapIntervals = make([]lapInterval, len(lapSegs))
 		sv.LapLengths = make([][][]string, len(lapSegs))
 		sv.LapStats = make([]map[string]sports.ChannelStats, len(lapSegs))
+		sv.ElapsedLapStats = make([]map[string]sports.ChannelStats, len(lapSegs))
+		sv.ElapsedLapLengths = make([][][]string, len(lapSegs))
+		elapsedLapSegs := make([]sports.Segment, len(lapSegs))
 		records := a.SessionRecords(s)
+		pauses := a.SessionPauses(s)
 		for j, ls := range lapSegs {
 			start := ls.StartTime.Sub(s.StartTime).Seconds()
 			sv.LapIntervals[j] = lapInterval{Start: math.Round(start), End: math.Round(start + ls.ElapsedTime.Seconds())}
-			sv.LapStats[j] = sports.LapStats(s.Sport, records, ls.Summary)
-			sv.LapLengths[j] = rows(d.Lengths, sports.LengthSegments(ls))
+			sv.LapStats[j], sv.ElapsedLapStats[j] = sports.LapStats(s.Sport, records, ls.Summary, pauses)
+			elapsedLapSegs[j] = ls.Elapsed()
+			lengthSegs := sports.LengthSegments(ls)
+			sv.LapLengths[j] = rows(d.Lengths, lengthSegs)
+			for k := range lengthSegs {
+				lengthSegs[k] = lengthSegs[k].Elapsed()
+			}
+			sv.ElapsedLapLengths[j] = rows(d.Lengths, lengthSegs)
+		}
+		sv.ElapsedMetrics = sports.Values(d.Summary, seg.Elapsed())
+		sv.ElapsedLaps = rows(d.Laps, elapsedLapSegs)
+		sv.Pauses = make([]pause, 0, len(pauses))
+		for _, p := range pauses {
+			sv.Pauses = append(sv.Pauses, pause{Start: p.Start.Sub(s.StartTime).Seconds(), Duration: p.End.Sub(p.Start).Seconds()})
+		}
+		if paused := (s.ElapsedTime - s.TimerTime).Round(time.Second); s.TimerTime > 0 && paused > 0 {
+			sv.PausedTime = paused.String()
 		}
 		sv.Route = sports.BuildRoute(a, s)
 		sv.Swim = sports.BuildSwim(a, s)

@@ -135,6 +135,7 @@ func decodeActivity(path string) (fit.Activity, error) {
 		a.Records = append(a.Records, part.Records...)
 		a.Lengths = append(a.Lengths, part.Lengths...)
 		a.TimeInZones = append(a.TimeInZones, part.TimeInZones...)
+		a.TimerEvents = append(a.TimerEvents, part.TimerEvents...)
 	}
 	return a, nil
 }
