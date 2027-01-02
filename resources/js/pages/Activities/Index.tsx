@@ -122,7 +122,15 @@ export default function Index({ activities, skipped }: Props) {
 
             <div className="min-h-screen bg-[#FDFDFC] p-6 text-[#1b1b18] lg:p-10 dark:bg-[#0a0a0a] dark:text-[#EDEDEC]">
                 <main className="mx-auto w-full max-w-6xl">
-                    <h1 className="text-2xl font-medium">Activities</h1>
+                    <div className="flex items-baseline justify-between gap-4">
+                        <h1 className="text-2xl font-medium">Activities</h1>
+                        <Link
+                            href="/sleep"
+                            className="text-sm text-[#706f6c] hover:text-[#1b1b18] dark:text-[#A1A09A] dark:hover:text-[#EDEDEC]"
+                        >
+                            Sleep →
+                        </Link>
+                    </div>
 
                     {activities.length > 0 && (
                         <div className="mt-3 flex flex-wrap items-center gap-2">
