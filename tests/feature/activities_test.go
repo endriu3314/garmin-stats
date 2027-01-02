@@ -90,6 +90,7 @@ func TestActivityShow(t *testing.T) {
 		AssertProp("activity.sessions.0.laps.0.2", "10.50 km").
 		AssertProp("activity.sessions.0.laps.0.4", "85 rpm").
 		AssertProp("activity.sessions.0.lapIntervals", []map[string]float64{{"start": 0, "end": 3600}}).
+		AssertProp("activity.sessions.0.lapStats.0.elevation.max", 124.0).
 		AssertProp("activity.sessions.0.lengthColumns", []string{}).
 		AssertProp("activity.sessions.0.lapLengths.0", []string{}).
 		AssertProp("activity.sessions.0.route.points.0", []float64{41.90952, -25.14571}).

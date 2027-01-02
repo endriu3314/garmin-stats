@@ -327,3 +327,28 @@ func TestBuildSeriesEmptySession(t *testing.T) {
 		t.Errorf("series = %+v, want no points or channels", series)
 	}
 }
+
+func TestLapStatsUsesFullResolutionRecordsWithinLap(t *testing.T) {
+	start := time.Unix(1700000000, 0).UTC()
+	records := []fit.Record{
+		{Timestamp: start, HeartRate: 190},
+		{Timestamp: start.Add(10 * time.Second), HeartRate: 120},
+		{Timestamp: start.Add(11 * time.Second), HeartRate: 160},
+		{Timestamp: start.Add(20 * time.Second), HeartRate: 200},
+	}
+	lap := fit.Summary{StartTime: start.Add(10 * time.Second), ElapsedTime: 10 * time.Second}
+
+	stats := sports.LapStats(fit.SportCycling, records, lap)
+	if got := stats["heartRate"]; got != (sports.ChannelStats{Avg: 140, Max: 160}) {
+		t.Errorf("heart rate from records = %+v, want avg 140, max 160", got)
+	}
+	if _, ok := stats["power"]; ok {
+		t.Errorf("stats = %+v, want no power without samples", stats)
+	}
+
+	lap.AvgHeartRate, lap.MaxHeartRate = 142, 165
+	stats = sports.LapStats(fit.SportCycling, records, lap)
+	if got := stats["heartRate"]; got != (sports.ChannelStats{Avg: 142, Max: 165}) {
+		t.Errorf("heart rate from lap summary = %+v, want avg 142, max 165", got)
+	}
+}

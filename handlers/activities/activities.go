@@ -58,20 +58,21 @@ type hrZone struct {
 }
 
 type session struct {
-	Sport                string         `json:"sport"`
-	SubSport             string         `json:"subSport"`
-	Start                string         `json:"start"`
-	Metrics              []sports.Value `json:"metrics"`
-	HeartRateZones       []hrZone       `json:"heartRateZones"`
-	HeartRateZonesSource string         `json:"heartRateZonesSource"`
-	LapColumns           []lapColumn    `json:"lapColumns"`
-	Laps                 [][]string     `json:"laps"`
-	LapIntervals         []lapInterval  `json:"lapIntervals"`
-	LengthColumns        []lapColumn    `json:"lengthColumns"`
-	LapLengths           [][][]string   `json:"lapLengths"`
-	Route                sports.Route   `json:"route"`
-	Swim                 sports.Swim    `json:"swim"`
-	Series               sports.Series  `json:"series"`
+	Sport                string                           `json:"sport"`
+	SubSport             string                           `json:"subSport"`
+	Start                string                           `json:"start"`
+	Metrics              []sports.Value                   `json:"metrics"`
+	HeartRateZones       []hrZone                         `json:"heartRateZones"`
+	HeartRateZonesSource string                           `json:"heartRateZonesSource"`
+	LapColumns           []lapColumn                      `json:"lapColumns"`
+	Laps                 [][]string                       `json:"laps"`
+	LapIntervals         []lapInterval                    `json:"lapIntervals"`
+	LapStats             []map[string]sports.ChannelStats `json:"lapStats"`
+	LengthColumns        []lapColumn                      `json:"lengthColumns"`
+	LapLengths           [][][]string                     `json:"lapLengths"`
+	Route                sports.Route                     `json:"route"`
+	Swim                 sports.Swim                      `json:"swim"`
+	Series               sports.Series                    `json:"series"`
 }
 
 type fileMetadata struct {
@@ -246,9 +247,12 @@ func FindDetail(ctx context.Context, dir, id string) (*Detail, error) {
 		sv.Laps = rows(d.Laps, lapSegs)
 		sv.LapIntervals = make([]lapInterval, len(lapSegs))
 		sv.LapLengths = make([][][]string, len(lapSegs))
+		sv.LapStats = make([]map[string]sports.ChannelStats, len(lapSegs))
+		records := a.SessionRecords(s)
 		for j, ls := range lapSegs {
 			start := ls.StartTime.Sub(s.StartTime).Seconds()
 			sv.LapIntervals[j] = lapInterval{Start: math.Round(start), End: math.Round(start + ls.ElapsedTime.Seconds())}
+			sv.LapStats[j] = sports.LapStats(s.Sport, records, ls.Summary)
 			sv.LapLengths[j] = rows(d.Lengths, sports.LengthSegments(ls))
 		}
 		sv.Route = sports.BuildRoute(a, s)

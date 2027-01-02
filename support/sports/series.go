@@ -23,6 +23,11 @@ type SeriesChannel struct {
 	Values []*float64 `json:"values"`
 }
 
+type ChannelStats struct {
+	Avg float64 `json:"avg"`
+	Max float64 `json:"max"` // best (minimum) value for inverted channels
+}
+
 type Series struct {
 	Time     []float64       `json:"time"`     // seconds since session start
 	Distance []float64       `json:"distance"` // km
@@ -43,20 +48,7 @@ func buildSeries(records []fit.Record, summary fit.Summary, gradients []Gradient
 	if len(records) == 0 {
 		return series
 	}
-	totalSums := make([]float64, len(gradients))
-	totalCounts := make([]int, len(gradients))
-	extremes := make([]float64, len(gradients))
-	for _, r := range records {
-		for i, g := range gradients {
-			if v, ok := g.value(r); ok {
-				totalSums[i] += v
-				if totalCounts[i] == 0 || (g.Invert && v < extremes[i]) || (!g.Invert && v > extremes[i]) {
-					extremes[i] = v
-				}
-				totalCounts[i]++
-			}
-		}
-	}
+	stats := channelStats(records, summary, gradients)
 
 	runs, pauses := seriesRuns(records, gradients)
 	// The point budget can only be met if every run and pause fit.
@@ -90,29 +82,69 @@ func buildSeries(records []fit.Record, summary fit.Summary, gradients []Gradient
 		}
 	}
 	for i, g := range gradients {
-		if totalCounts[i] == 0 {
+		if stats[i] == nil {
 			continue
 		}
-		avg := totalSums[i] / float64(totalCounts[i])
+		series.Channels = append(series.Channels, SeriesChannel{
+			Key: g.Key, Label: g.Label, Unit: g.Unit, Invert: g.Invert,
+			Avg:    stats[i].Avg,
+			Max:    stats[i].Max,
+			Values: cols[i],
+		})
+	}
+	return series
+}
+
+// LapStats returns stats by channel key for the part of a session's records within a lap.
+func LapStats(sport fit.Sport, records []fit.Record, lap fit.Summary) map[string]ChannelStats {
+	d := For(sport)
+	out := map[string]ChannelStats{}
+	if !d.HasMap() {
+		return out
+	}
+	within := fit.Activity{Records: records}.SessionRecords(fit.Session{Summary: lap})
+	for i, stats := range channelStats(within, lap, d.Gradients) {
+		if stats != nil {
+			out[d.Gradients[i].Key] = *stats
+		}
+	}
+	return out
+}
+
+// channelStats is parallel to gradients, with nil where no record has a value.
+func channelStats(records []fit.Record, summary fit.Summary, gradients []Gradient) []*ChannelStats {
+	out := make([]*ChannelStats, len(gradients))
+	for i, g := range gradients {
+		var sum, extreme float64
+		var count int
+		for _, r := range records {
+			v, ok := g.value(r)
+			if !ok {
+				continue
+			}
+			sum += v
+			if count == 0 || (g.Invert && v < extreme) || (!g.Invert && v > extreme) {
+				extreme = v
+			}
+			count++
+		}
+		if count == 0 {
+			continue
+		}
+		avg := sum / float64(count)
 		if g.summaryAvg != nil {
 			if v, ok := g.summaryAvg(summary); ok {
 				avg = v
 			}
 		}
-		extreme := extremes[i]
 		if g.summaryMax != nil {
 			if v, ok := g.summaryMax(summary); ok {
 				extreme = v
 			}
 		}
-		series.Channels = append(series.Channels, SeriesChannel{
-			Key: g.Key, Label: g.Label, Unit: g.Unit, Invert: g.Invert,
-			Avg:    roundStat(avg, g.Unit),
-			Max:    roundStat(extreme, g.Unit),
-			Values: cols[i],
-		})
+		out[i] = &ChannelStats{Avg: roundStat(avg, g.Unit), Max: roundStat(extreme, g.Unit)}
 	}
-	return series
+	return out
 }
 
 func roundStat(v float64, unit string) float64 {

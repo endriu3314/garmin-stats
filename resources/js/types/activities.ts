@@ -1,4 +1,4 @@
-import type { Series, SeriesChannel } from '../components/ActivityCharts';
+import type { ChannelStats, Series, SeriesChannel } from '../components/ActivityCharts';
 import type { Swim } from '../components/SwimCharts';
 
 export interface ActivityRow {
@@ -40,6 +40,7 @@ export interface ActivitySession {
     lapColumns: LapColumn[];
     laps: string[][];
     lapIntervals: { start: number; end: number }[];
+    lapStats: Record<string, ChannelStats>[];
     lengthColumns: LapColumn[];
     lapLengths: string[][][];
     route: {

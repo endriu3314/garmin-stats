@@ -2,6 +2,11 @@ import { useId, useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { card, formatClock, formatPace, muted, tick, tip } from './charts';
 
+export interface ChannelStats {
+    avg: number;
+    max: number;
+}
+
 export interface SeriesChannel {
     key: string;
     label: string;
@@ -86,7 +91,7 @@ function ChannelTooltip({ channel, active, payload }: TipProps & { channel: Seri
 interface Props {
     series: Series;
     onHoverTime?: (time: number | null) => void;
-    focusInterval?: { lap: number; start: number; end: number } | null;
+    focusInterval?: { lap: number; start: number; end: number; stats: Record<string, ChannelStats> } | null;
     onClearFocus?: () => void;
 }
 
@@ -155,12 +160,7 @@ export default function ActivityCharts({ series, onHoverTime, focusInterval, onC
                 )}
                 {series.channels.map((c, i) => {
                     const present = values[i];
-                    const stats = focusedData?.length
-                        ? {
-                              avg: present.reduce((a, b) => a + b, 0) / present.length,
-                              max: c.invert ? present[0] : present[present.length - 1],
-                          }
-                        : c;
+                    const stats = focusedData?.length ? focusInterval?.stats[c.key] : c;
                     const color = COLORS[c.key] ?? '#0ea5e9';
                     const area = AREA_CHANNELS.has(c.key);
                     const hasIsolatedPoint = data.some(
@@ -175,7 +175,7 @@ export default function ActivityCharts({ series, onHoverTime, focusInterval, onC
                             <div className="flex items-baseline justify-between text-xs">
                                 <span className="font-medium">{c.label}</span>
                                 <span className={muted}>
-                                    {present.length
+                                    {stats
                                         ? `avg ${formatChannel(stats.avg, c.unit)} · ${c.invert ? 'best' : 'max'} ${formatChannel(stats.max, c.unit)}`
                                         : 'No samples'}
                                 </span>
