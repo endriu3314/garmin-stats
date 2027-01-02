@@ -72,7 +72,10 @@ func HeartRateZoneBoundaries(ctx context.Context, dir string, sport fit.Sport) (
 	if err != nil {
 		return nil, ""
 	}
+	return heartRateZoneBoundaries(sessions, sport)
+}
 
+func heartRateZoneBoundaries(sessions []ActivitySession, sport fit.Sport) ([]uint8, string) {
 	var anyID string
 	var anyBoundaries []uint8
 	for i := len(sessions) - 1; i >= 0; i-- {
